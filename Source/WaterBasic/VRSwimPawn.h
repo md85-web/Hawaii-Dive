@@ -1,0 +1,188 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+#include "StrokeDetector.h"
+#include "VRSwimPawn.generated.h"
+
+class USceneComponent;
+class UCameraComponent;
+class UMotionControllerComponent;
+class UStaticMeshComponent;
+class UInputMappingContext;
+class UInputAction;
+class UHandMotionTracker;
+class USwimMovementComponent;
+class UVRComfortComponent;
+class APhotoCamera;
+class UPhotoCameraSettings;
+class UDiveWristDisplay;
+class UMotionControllerComponent;
+struct FInputActionValue;
+
+UCLASS()
+class WATERBASIC_API AVRSwimPawn : public APawn
+{
+    GENERATED_BODY()
+
+public:
+    AVRSwimPawn();
+    
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Swim")
+    TObjectPtr<USwimMovementComponent> Swim;
+    
+    // ---- EX 13: comfort (vignette + snap turn) ----
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VR")
+    TObjectPtr<UVRComfortComponent> Comfort;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+    TObjectPtr<UInputAction> SnapTurnAction;
+
+    // Console: ToggleVignette
+    UFUNCTION(Exec)
+    void ToggleVignette();
+
+    // ---- Photo hunt: a camera you grab (grip near it), shoot (trigger of that hand) and let go ----
+
+    // Chest strap. The camera starts here and clips back on when released near it.
+    // Placed every frame from the headset using HolsterChestOffset (there is no tracked chest).
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Photo")
+    TObjectPtr<USceneComponent> CameraHolster;
+
+    // Where the chest strap sits relative to the eyes: X = forward (along where you're facing),
+    // Y = right, Z = up. Follows the head's turn left/right, but not looking up/down or tilting.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo")
+    FVector HolsterChestOffset = FVector(12.f, 0.f, -35.f);
+
+    // Which camera to spawn. A Blueprint child of APhotoCamera can swap in a real mesh.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Photo")
+    TSubclassOf<APhotoCamera> PhotoCameraClass;
+
+    // FOV, range, film count, shutter sound and viewfinder for the spawned camera (EX 16).
+    // Empty = the PhotoCameraSettings defaults (24 shots, no sound, blank viewfinder screen).
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Photo")
+    TObjectPtr<UPhotoCameraSettings> PhotoCameraSettings;
+
+    // EX 18: live dive readout on the left wrist (time, depth, film, score, species). Left trigger shows/hides it.
+    // Move or rotate it here (in BP_VRSwimPawn) so it sits where you naturally glance.
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dive")
+    TObjectPtr<UDiveWristDisplay> WristDisplay;
+
+    // The camera spawned at BeginPlay
+    UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Photo")
+    TObjectPtr<APhotoCamera> PhotoCamera;
+
+    // Tracking space origin. Head and hands are all positioned relative to THIS, not the pawn root.
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VR")
+    TObjectPtr<USceneComponent> VROrigin;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VR")
+    TObjectPtr<UCameraComponent> Camera;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VR")
+    TObjectPtr<UMotionControllerComponent> LeftController;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VR")
+    TObjectPtr<UMotionControllerComponent> RightController;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VR")
+    TObjectPtr<UStaticMeshComponent> LeftHandMesh;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VR")
+    TObjectPtr<UStaticMeshComponent> RightHandMesh;
+
+    // ---- EX 10: hand velocity trackers ----
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VR")
+    TObjectPtr<UHandMotionTracker> LeftTracker;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VR")
+    TObjectPtr<UHandMotionTracker> RightTracker;
+
+    // ---- EX 11: stroke detection ----
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VR")
+    TObjectPtr<UStrokeDetector> StrokeDetector;
+
+    // ---- Enhanced Input assets (create in the Content Browser, assign in the Details panel) ----
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+    TObjectPtr<UInputMappingContext> DefaultMappingContext;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+    TObjectPtr<UInputAction> LeftGripAction;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+    TObjectPtr<UInputAction> RightGripAction;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+    TObjectPtr<UInputAction> LeftTriggerAction;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+    TObjectPtr<UInputAction> RightTriggerAction;
+
+    // ---- Debug ----
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+    float HandSphereRadius = 5.f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+    bool bDrawVelocityArrows = true;
+
+    // Arrow length in seconds of travel (cm per cm/s)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+    float VelocityArrowScale = 0.3f;
+
+    // Slides the origin along X to prove the hand velocity doesn't react to it
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+    bool bDebugMoveOrigin = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+    float DebugOriginSpeed = 100.f;
+
+    // Console command: type ToggleDebugOriginMove while playing
+    UFUNCTION(Exec)
+    void ToggleDebugOriginMove() { bDebugMoveOrigin = !bDebugMoveOrigin; }
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+    float ThrustArrowScale = 0.2f;
+
+    UFUNCTION()
+    void HandleStroke(EHandSide Hand, FVector Impulse);
+
+    // Console: DebugStroke fakes a forward stroke, DebugDive a strong downward one (no headset needed).
+    // Both go through the swim component, so they only work in the water or floating at the surface.
+    UFUNCTION(Exec)
+    void DebugStroke();
+
+    UFUNCTION(Exec)
+    void DebugDive();
+
+    virtual void Tick(float DeltaSeconds) override;
+    virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+    virtual void PawnClientRestart() override;
+
+protected:
+    virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+    // One handler per action, with the hand passed in by the binding
+    void OnGrip(EHandSide Side);
+    void OnGripReleased(EHandSide Side);
+    void OnTrigger(EHandSide Side);
+    void OnSnapTurn(const FInputActionValue& Value);
+    void OnSnapTurnReleased();
+
+    bool bSnapLatched = false;
+
+    UMotionControllerComponent* GetHand(EHandSide Side) const;
+
+    // Moves the chest strap under the headset
+    void UpdateCameraHolster();
+    static EControllerHand ToControllerHand(EHandSide Side);
+
+    void Announce(const TCHAR* Message, const FColor& Color) const;
+
+    // Stretch: haptic tick
+    void HapticTick(EControllerHand Hand);
+    void StopHaptic(EControllerHand Hand);
+    FTimerHandle LeftHapticTimer;
+    FTimerHandle RightHapticTimer;
+};
