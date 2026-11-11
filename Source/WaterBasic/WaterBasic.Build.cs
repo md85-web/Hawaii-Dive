@@ -20,6 +20,7 @@ public class WaterBasic : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "PCG" });   // FishSpawner bakes PCG points
 		PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry" });   // photo journal's field guide lists every species
+		PrivateDependencyModuleNames.AddRange(new string[] { "DeveloperSettings" });   // Project Settings > Game > Water Atmosphere
 
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });

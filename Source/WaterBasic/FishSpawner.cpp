@@ -11,12 +11,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "HAL/IConsoleManager.h"
-
-#if WITH_EDITOR
-#include "PCGComponent.h"
-#include "PCGData.h"
-#include "Data/PCGBasePointData.h"
-#endif
+#include "HabitatPoints.h"     // shared PCG habitat-point reader (also used by AWaterHabitatMap)
 
 DEFINE_LOG_CATEGORY_STATIC(LogFishSpawner, Log, All);
 
@@ -670,64 +665,31 @@ void AFishSpawner::Tick(float DeltaSeconds)
 void AFishSpawner::BakeSpawnPointsFromPCG()
 {
 #if WITH_EDITOR
-    if (!PCGSource)
+    // Reading the PCG output is shared with AWaterHabitatMap; this spawner only filters it
+    FHabitatPointRead Read;
+    if (!HabitatPoints::ReadFromPCG(PCGSource, PCGOutputPin, Read))
     {
-        BakedSummary = TEXT("Bake failed: set PCG Source to your PCG volume");
+        BakedSummary = Read.Error;
         UE_LOG(LogFishSpawner, Warning, TEXT("%s: %s"), *GetName(), *BakedSummary);
         return;
     }
 
-    const UPCGComponent* PCG = PCGSource->FindComponentByClass<UPCGComponent>();
-    if (!PCG)
-    {
-        BakedSummary = FString::Printf(TEXT("Bake failed: %s has no PCG component"), *PCGSource->GetName());
-        UE_LOG(LogFishSpawner, Warning, TEXT("%s: %s"), *GetName(), *BakedSummary);
-        return;
-    }
-
-    const UEnum* HabitatEnum = StaticEnum<EFishHabitat>();
     TArray<FFishSpawnPoint> NewPoints;
+    NewPoints.Reserve(Read.Points.Num());
     TMap<FString, int32> PerHabitat;
-    int32 Untagged = 0;
+    const int32 Untagged = Read.Untagged;
+    const int32 DataCount = Read.DataCount;
     int32 OutsideBox = 0;
-    int32 DataCount = 0;
 
-    // Each habitat branch reaches the output pin as its own piece of data carrying its tag
-    // (e.g. "Coral"). Don't Merge the branches in the graph, or the tags are lost.
-    const TArray<FPCGTaggedData> Inputs = PCG->GetGeneratedGraphOutput().GetInputsByPin(PCGOutputPin);
-    for (const FPCGTaggedData& Tagged : Inputs)
+    for (const FFishSpawnPoint& P : Read.Points)
     {
-        const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(Tagged.Data);
-        if (!PointData) continue;
-        ++DataCount;
-
-        // Which habitat is this data? The first tag that matches an EFishHabitat name.
-        int64 HabitatValue = INDEX_NONE;
-        for (const FString& Tag : Tagged.Tags)
+        if (bOnlyPointsInsideBox && !IsInsideBox(P.Location, /*bIgnoreHeight=*/true))
         {
-            HabitatValue = HabitatEnum->GetValueByNameString(Tag);
-            if (HabitatValue != INDEX_NONE) break;
-        }
-        if (HabitatValue == INDEX_NONE)
-        {
-            Untagged += PointData->GetNumPoints();
+            ++OutsideBox;
             continue;
         }
-        const EFishHabitat Habitat = static_cast<EFishHabitat>(HabitatValue);
-
-        for (const FTransform& Transform : PointData->GetConstTransformValueRange())
-        {
-            const FVector Location = Transform.GetLocation();
-            if (bOnlyPointsInsideBox && !IsInsideBox(Location, /*bIgnoreHeight=*/true))
-            {
-                ++OutsideBox;
-                continue;
-            }
-            FFishSpawnPoint& P = NewPoints.AddDefaulted_GetRef();
-            P.Location = Location;
-            P.Habitat = Habitat;
-            PerHabitat.FindOrAdd(HabitatEnum->GetNameStringByValue(HabitatValue))++;
-        }
+        NewPoints.Add(P);
+        PerHabitat.FindOrAdd(HabitatPoints::HabitatName(P.Habitat))++;
     }
 
     Modify();      // undo/redo, and marks the level as needing a save

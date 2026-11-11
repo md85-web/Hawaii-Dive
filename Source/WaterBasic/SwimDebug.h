@@ -17,9 +17,11 @@ namespace SwimDebug
     {
         // 1 was UDepthComponent (Part 1, removed); left unused so other keys keep their numbers
         constexpr int32 Zone       = 2;   // UZoneSubsystem
-        constexpr int32 Underwater = 3;   // AUnderwaterSensor
+        constexpr int32 Underwater = 3;   // UWaterAtmosphereSubsystem: blend line (was AUnderwaterSensor)
         constexpr int32 Swim       = 4;   // USwimMovementComponent state line
         constexpr int32 Pulse      = 5;   // swim test pulse results (always shown, they are a command's answer)
+        constexpr int32 WaterFog   = 6;   // UWaterAtmosphereSubsystem: zone / depth / visibility line
+        constexpr int32 Habitat    = 7;   // UWaterAtmosphereSubsystem: habitat mix line
         constexpr int32 Any        = -1;  // one-off messages that should just append
     }
 

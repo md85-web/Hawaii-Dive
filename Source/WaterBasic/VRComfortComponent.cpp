@@ -1,10 +1,9 @@
 #include "VRComfortComponent.h"
 #include "SwimMovementComponent.h"
-#include "UnderwaterSensor.h"
+#include "WaterAtmosphereSettings.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
-#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 
@@ -28,18 +27,15 @@ void UVRComfortComponent::BeginPlay()
 
     CurrentVignette = 0.f;
 
-    // Share the sensor's MPC so both systems always write to the same asset
+    // Same MPC as the water atmosphere, from Project Settings > Game > Water Atmosphere,
+    // so no level needs a placed sensor
     if (!Collection)
     {
-        if (const AUnderwaterSensor* Sensor =
-                Cast<AUnderwaterSensor>(UGameplayStatics::GetActorOfClass(this, AUnderwaterSensor::StaticClass())))
-        {
-            Collection = Sensor->Collection;
-        }
+        Collection = GetDefault<UWaterAtmosphereSettings>()->Collection.LoadSynchronous();
     }
     if (!Collection)
     {
-        UE_LOG(LogVRComfort, Warning, TEXT("No MPC: assign Collection, or place an AUnderwaterSensor with one. Vignette disabled."));
+        UE_LOG(LogVRComfort, Warning, TEXT("No MPC: set Project Settings > Game > Water Atmosphere > Collection (or assign Collection here). Vignette disabled."));
     }
     PushVignette(0.f);
 }

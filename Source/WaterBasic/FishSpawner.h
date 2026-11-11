@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "FishSpeciesData.h"
+#include "HabitatPoints.h"
 #include "FishSpawner.generated.h"
 
 class UBoxComponent;
@@ -56,18 +57,8 @@ enum class EFishSpawnSource : uint8
     BakedPCGPoints
 };
 
-// One seabed point baked from PCG
-USTRUCT(BlueprintType)
-struct FFishSpawnPoint
-{
-    GENERATED_BODY()
-
-    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Spawn")
-    FVector Location = FVector::ZeroVector;
-
-    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Spawn")
-    EFishHabitat Habitat = EFishHabitat::Unknown;
-};
+// FFishSpawnPoint (one seabed point baked from PCG) now lives in HabitatPoints.h, shared with
+// AWaterHabitatMap
 
 // A box that fills itself with fish when Play starts.
 //

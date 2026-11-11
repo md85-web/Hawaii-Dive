@@ -22,7 +22,7 @@ public:
     // Rotates the tracking origin about the head. +1 = right, -1 = left.
     void SnapTurn(float Direction);
 
-    // Leave empty to borrow the Collection from the AUnderwaterSensor in the level
+    // Leave empty to use the MPC from Project Settings > Game > Water Atmosphere
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Comfort|Vignette")
     TObjectPtr<UMaterialParameterCollection> Collection;
 
