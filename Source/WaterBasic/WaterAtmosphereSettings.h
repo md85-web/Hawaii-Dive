@@ -12,8 +12,8 @@ class UWaterHabitatSettings;
 // Everything UWaterAtmosphereSubsystem needs, so no level needs a placed actor for the water look.
 //
 // QUEST / ANDROID COOKING: these are soft references, so assets reached only from here are NOT
-// cooked automatically. DefaultGame.ini lists /Game/Materials and /Game/WaterSettings under
-// "Additional Asset Directories to Cook"; keep the habitat settings asset in /Game/WaterSettings.
+// cooked automatically. DefaultGame.ini lists /Game/Materials and /Game/Levels/WaterData under
+// "Additional Asset Directories to Cook"; keep the habitat settings asset in /Game/Levels/WaterData.
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Water Atmosphere"))
 class WATERBASIC_API UWaterAtmosphereSettings : public UDeveloperSettings
 {
@@ -74,9 +74,10 @@ public:
 
     // Visibility (m) -> height-fog density. Calibrate once: put markers at 5, 10 and 20 m,
     // run Water.Override 10, and adjust until the 10 m marker just disappears.
-    // 39.1 = fog reaches 98% at the visibility distance, assuming Unreal's density is per 1000 cm.
+    // 56.4 = fog reaches 98% at the visibility distance. Unreal's height fog fades as
+    // exp2(-Density / 1000 * distance in cm), so Density = log2(50) * 10 / metres = 56.4 / metres.
     UPROPERTY(Config, EditAnywhere, Category = "Fog", meta = (ClampMin = "0.01"))
-    float VisibilityToDensity = 39.1f;
+    float VisibilityToDensity = 56.4f;
 
     // Height-fog falloff underwater. Low = the water thickens gently toward the seabed.
     // Density is corrected at the head, so visibility where the diver is always matches the target.

@@ -92,6 +92,7 @@ void APhotoCamera::SetupViewfinder()
     Capture->MaxViewDistanceOverride = S->ViewfinderMaxDistance;   // don't draw what the murk hides anyway
     Capture->LODDistanceFactor = 2.f;                          // cheaper LODs: it's a tiny screen
     Capture->ShowFlags.SetMotionBlur(false);
+    Capture->ShowFlags.SetPostProcessMaterial(false);
     RefreshCaptureHiding(nullptr);
 
     if (S->ViewfinderMaterial)

@@ -27,7 +27,7 @@ struct FWaterHabitatFog
 };
 
 // Per-habitat water look. Make one asset (Miscellaneous > Data Asset > WaterHabitatSettings),
-// put it in /Game/WaterSettings and point Project Settings > Game > Water Atmosphere at it.
+// put it in /Game/Levels/WaterData and point Project Settings > Game > Water Atmosphere at it.
 // With no asset assigned, these class defaults are used (the plan's starting values).
 UCLASS(BlueprintType)
 class WATERBASIC_API UWaterHabitatSettings : public UDataAsset
