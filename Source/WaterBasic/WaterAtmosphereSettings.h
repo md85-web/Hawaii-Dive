@@ -70,6 +70,12 @@ public:
     UPROPERTY(Config, EditAnywhere, Category = "Timing", meta = (ClampMin = "0.01", Units = "s"))
     float SurfaceEaseTime = 0.15f;
 
+    // The head counts as under once it is this far below the surface, and as out once it is this far
+    // above it. In between it keeps its last state, so a VR head bobbing at the waterline doesn't
+    // flip the fog on and off every update.
+    UPROPERTY(Config, EditAnywhere, Category = "Timing", meta = (ClampMin = "0.0", ClampMax = "50.0", Units = "cm"))
+    float SurfaceHysteresis = 5.f;
+
     // ---- Fog ----
 
     // Visibility (m) -> height-fog density. Calibrate once: put markers at 5, 10 and 20 m,
@@ -93,6 +99,11 @@ public:
     // Each push marks the fog's render state dirty; a still diver causes no pushes at all.
     UPROPERTY(Config, EditAnywhere, Category = "Fog", meta = (ClampMin = "0.0", ClampMax = "0.1"))
     float PushThreshold = 0.005f;
+
+    // Warn at play start when the level's own height fog (used for AIR, above the water) is denser
+    // than this. A dense air fog looks the same above and below the water.
+    UPROPERTY(Config, EditAnywhere, Category = "Fog", meta = (ClampMin = "0.0"))
+    float DenseAirFogWarning = 0.05f;
 
     // Spawn an Exponential Height Fog if the level has none
     UPROPERTY(Config, EditAnywhere, Category = "Fog")

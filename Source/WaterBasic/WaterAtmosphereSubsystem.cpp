@@ -142,8 +142,19 @@ void UWaterAtmosphereSubsystem::FindLevelObjects()
     if (Fog.IsValid())
     {
         AirFog = ReadFog(*Fog);
-        UE_LOG(LogWaterAtmosphere, Log, TEXT("Using the level's height fog %s (air density %.4f)"),
-               *GetNameSafe(Fog->GetOwner()), AirFog.Density);
+        UE_LOG(LogWaterAtmosphere, Log, TEXT("Using the level's height fog %s (air density %.4f, falloff %.3f, at Z %.0f)"),
+               *GetNameSafe(Fog->GetOwner()), AirFog.Density, AirFog.HeightFalloff, Fog->GetComponentLocation().Z);
+        if (AirFog.Density > Settings->DenseAirFogWarning)
+        {
+            const FString Msg = FString::Printf(
+                TEXT("The level's Exponential Height Fog (%s) has density %.3f. That is the ABOVE-water fog, so the air ")
+                TEXT("looks as foggy as the water. Lower its Fog Density (0.002-0.02 is light haze); the water look comes ")
+                TEXT("from the zone's settings asset."), *GetNameSafe(Fog->GetOwner()), AirFog.Density);
+            UE_LOG(LogWaterAtmosphere, Warning, TEXT("%s"), *Msg);
+#if !UE_BUILD_SHIPPING
+            if (GEngine) GEngine->AddOnScreenDebugMessage(INDEX_NONE, 12.f, FColor::Orange, Msg);
+#endif
+        }
     }
     else if (Settings->bSpawnFogIfMissing)
     {
@@ -276,6 +287,9 @@ void UWaterAtmosphereSubsystem::UpdateTarget()
 {
     FVector Head;
     if (!GetHeadLocation(Head)) return;
+    LastHead = Head;
+    const UWaterAtmosphereSettings* Settings = GetDefault<UWaterAtmosphereSettings>();
+    const float PrevTargetBlend = TargetBlend;
 
     // 1) Zone baseline, blended shallow -> deep by head depth
     const UZoneSubsystem* Zones = GetWorld()->GetSubsystem<UZoneSubsystem>();
@@ -287,7 +301,9 @@ void UWaterAtmosphereSubsystem::UpdateTarget()
         SurfaceZ = Water.SurfaceZ;
         HeadDepthM = Water.DepthCm / 100.f;
         ZoneName = Water.Zone->GetZoneName();
-        TargetBlend = Water.DepthCm > 0.f ? 1.f : 0.f;
+        // Under / out with a small dead band around the surface (see SurfaceHysteresis)
+        if (Water.DepthCm > Settings->SurfaceHysteresis)        TargetBlend = 1.f;
+        else if (Water.DepthCm < -Settings->SurfaceHysteresis)  TargetBlend = 0.f;
 
         const float DepthAlpha = FMath::Clamp(FMath::Max(HeadDepthM, 0.f) / FMath::Max(Zone->DeepAtDepth, 0.1f), 0.f, 1.f);
         TargetColor = FMath::Lerp(Zone->ShallowFogColor, Zone->DeepFogColor, DepthAlpha);
@@ -338,6 +354,14 @@ void UWaterAtmosphereSubsystem::UpdateTarget()
     }
 
     TargetVisibility = VisibilityOverride > 0.f ? VisibilityOverride : FMath::Max(Visibility, 0.5f);
+
+    if (TargetBlend != PrevTargetBlend)
+    {
+        ++SurfaceCrossings;
+        UE_LOG(LogWaterAtmosphere, Log, TEXT("Head %s the water: depth %.2f m, zone %s, head %s"),
+               TargetBlend > 0.5f ? TEXT("went under") : TEXT("came out of"), HeadDepthM,
+               ZoneName.IsNone() ? TEXT("none") : *ZoneName.ToString(), *Head.ToCompactString());
+    }
 
     if (!bHaveTarget)
     {
@@ -479,8 +503,13 @@ FString UWaterAtmosphereSubsystem::DescribeStatus() const
     const double Elapsed = World ? FMath::Max(World->GetTimeSeconds() - StartTime, 0.001) : 1.0;
 
     FString Out;
-    Out += FString::Printf(TEXT("Zone: %s   head depth %.1f m   underwater blend %.2f   surface Z %.0f\n"),
-                           ZoneName.IsNone() ? TEXT("none") : *ZoneName.ToString(), HeadDepthM, CurBlend, SurfaceZ);
+    Out += FString::Printf(TEXT("Head: %s   zone: %s   head depth %.2f m   surface Z %.0f\n"),
+                           *LastHead.ToCompactString(), ZoneName.IsNone() ? TEXT("NONE (not over any zone)") : *ZoneName.ToString(),
+                           HeadDepthM, SurfaceZ);
+    Out += FString::Printf(TEXT("Underwater: target %.0f  blend %.2f   surface crossings %d\n"), TargetBlend, CurBlend, SurfaceCrossings);
+    Out += FString::Printf(TEXT("Air fog (level's own, used above water): density %.4f  falloff %.3f%s\n"),
+                           AirFog.Density, AirFog.HeightFalloff,
+                           AirFog.Density > GetDefault<UWaterAtmosphereSettings>()->DenseAirFogWarning ? TEXT("  [DENSE - lower it on the fog actor]") : TEXT(""));
     Out += FString::Printf(TEXT("Habitat: %s%s\n"), *Mix.ToString(), HabitatMap.IsValid() ? TEXT("") : TEXT("  [no habitat map in level]"));
     Out += FString::Printf(TEXT("Visibility: zone %.1f m -> target %.1f m -> current %.1f m%s\n"),
                            ZoneVisibility, TargetVisibility, CurVisibility,

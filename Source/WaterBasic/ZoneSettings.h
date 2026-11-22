@@ -4,6 +4,8 @@
 #include "Engine/DataAsset.h"
 #include "ZoneSettings.generated.h"
 
+class UMaterialInterface;
+
 UCLASS(BlueprintType)
 class WATERBASIC_API UZoneSettings : public UDataAsset
 {
@@ -45,4 +47,11 @@ public:
     // Head depth below the surface where the Deep values are fully reached
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Water Fog", meta = (ClampMin = "0.1", Units = "m"))
     float DeepAtDepth = 10.f;
+
+    // ---- Water surface (drawn by AZoneActor on the top face of its box) ----
+
+    // Material for the visible water surface. Two-sided, translucent, "Compute Fog Per Pixel" on.
+    // Empty = no visible surface (the zone still works).
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Water Surface")
+    TObjectPtr<UMaterialInterface> SurfaceMaterial = nullptr;
 };

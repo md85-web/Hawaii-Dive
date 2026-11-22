@@ -5,6 +5,8 @@
 #include "ZoneActor.generated.h"
 
 class UBoxComponent;
+class UStaticMeshComponent;
+class UMaterialInterface;
 class UZoneSettings;
 
 UCLASS()
@@ -17,6 +19,11 @@ public:
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
     TObjectPtr<UBoxComponent> Box;
+
+    // The visible water surface: a flat plane on the top face of Box, sized to its footprint.
+    // Placed and sized automatically; don't move it by hand.
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TObjectPtr<UStaticMeshComponent> Surface;
 
     // Designer-facing settings. Swap this to change name, colour and drag.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zone")
@@ -38,6 +45,27 @@ public:
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zone|Debug")
     float LineThickness = 4.f;
+
+    // ---- Water surface ----
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zone|Surface")
+    bool bShowSurface = true;
+
+    // Use this material for this zone only, instead of the settings asset's Surface Material
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zone|Surface")
+    TObjectPtr<UMaterialInterface> SurfaceMaterialOverride = nullptr;
+
+    // The surface material in use (override, else the settings asset's), or null for none
+    UMaterialInterface* GetSurfaceMaterial() const;
+
+    // Re-fits the surface plane to the box and re-applies its material
+    void UpdateSurface();
+
+    virtual void OnConstruction(const FTransform& Transform) override;
+
+    // Also fit the surface as soon as the zone's components register (level load in the editor,
+    // spawning, streaming), so zones placed before the surface existed don't need a manual refresh
+    virtual void PostRegisterAllComponents() override;
 
     // Effective values: from Settings if assigned, else the fallbacks above
     FName GetZoneName() const;

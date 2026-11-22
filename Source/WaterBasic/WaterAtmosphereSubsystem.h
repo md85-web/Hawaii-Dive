@@ -136,6 +136,8 @@ private:
     // ---- For Water.Status / Swim.Debug ----
     FName ZoneName = NAME_None;
     float HeadDepthM = 0.f;
+    FVector LastHead = FVector::ZeroVector;
+    int32 SurfaceCrossings = 0;
     float ZoneVisibility = 0.f;
     FWaterHabitatMix Mix;
     int32 FogWrites = 0;

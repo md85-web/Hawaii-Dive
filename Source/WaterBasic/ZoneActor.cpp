@@ -3,7 +3,19 @@
 #include "ZoneSubsystem.h"
 #include "SwimDebug.h"
 #include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
+#include "UObject/ConstructorHelpers.h"
 #include "DrawDebugHelpers.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogZoneActor, Log, All);
+
+namespace
+{
+    // /Engine/BasicShapes/Plane is 100 x 100 cm, centred, facing +Z
+    constexpr float PlaneMeshSize = 100.f;
+}
 
 AZoneActor::AZoneActor()
 {
@@ -13,6 +25,60 @@ AZoneActor::AZoneActor()
     SetRootComponent(Box);
     Box->SetBoxExtent(FVector(200.f, 200.f, 200.f));
     Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+    Surface = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Surface"));
+    Surface->SetupAttachment(Box);
+    Surface->SetMobility(EComponentMobility::Movable);              // same as the box, so it can follow it
+    Surface->SetCollisionEnabled(ECollisionEnabled::NoCollision);   // swimming, fish traces and PCG ignore it
+    Surface->SetCanEverAffectNavigation(false);
+    Surface->SetCastShadow(false);
+    Surface->bReceivesDecals = false;
+    Surface->SetGenerateOverlapEvents(false);
+
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneMesh(TEXT("/Engine/BasicShapes/Plane.Plane"));
+    if (PlaneMesh.Succeeded())
+    {
+        Surface->SetStaticMesh(PlaneMesh.Object);
+    }
+}
+
+UMaterialInterface* AZoneActor::GetSurfaceMaterial() const
+{
+    if (SurfaceMaterialOverride) return SurfaceMaterialOverride;
+    return Settings ? Settings->SurfaceMaterial.Get() : nullptr;
+}
+
+void AZoneActor::UpdateSurface()
+{
+    if (!Surface || !Box) return;
+
+    // In Box's local space: on the top face, covering the footprint. Any actor scale is applied on
+    // top by the attachment, so the plane matches the box however the zone was sized.
+    const FVector Extent = Box->GetUnscaledBoxExtent();
+    Surface->SetRelativeLocation(FVector(0.f, 0.f, Extent.Z));
+    Surface->SetRelativeRotation(FRotator::ZeroRotator);
+    Surface->SetRelativeScale3D(FVector(2.f * Extent.X / PlaneMeshSize, 2.f * Extent.Y / PlaneMeshSize, 1.f));
+
+    UMaterialInterface* Material = GetSurfaceMaterial();
+    const bool bVisible = bShowSurface && Material != nullptr;
+    if (Material && Surface->GetMaterial(0) != Material)
+    {
+        Surface->SetMaterial(0, Material);
+    }
+    Surface->SetVisibility(bVisible);
+    Surface->SetHiddenInGame(!bVisible);
+}
+
+void AZoneActor::OnConstruction(const FTransform& Transform)
+{
+    Super::OnConstruction(Transform);
+    UpdateSurface();      // follows box extent / settings changes in the editor
+}
+
+void AZoneActor::PostRegisterAllComponents()
+{
+    Super::PostRegisterAllComponents();
+    UpdateSurface();
 }
 
 FName AZoneActor::GetZoneName() const
@@ -53,6 +119,13 @@ float AZoneActor::GetVolume() const
 void AZoneActor::BeginPlay()
 {
     Super::BeginPlay();
+
+    UpdateSurface();
+    if (bShowSurface && !GetSurfaceMaterial())
+    {
+        UE_LOG(LogZoneActor, Warning, TEXT("%s has no water surface material (set Surface Material on %s, or Surface Material Override on the zone): the water surface is invisible."),
+               *GetName(), Settings ? *Settings->GetName() : TEXT("its settings asset"));
+    }
 
     if (UWorld* World = GetWorld())
     {
