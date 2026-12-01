@@ -50,15 +50,15 @@ public:
 
     // Acceleration per cm/s of hand speed, in 1/s. 3 means a 100 cm/s pull gives 300 cm/s^2.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stroke", meta = (ClampMin = "0.0"))
-    float StrokeGain = 3.f;
+    float StrokeGain = 5.f;
 
     // Hand speeds below this (cm/s) are ignored: the deadzone that stops idle waving moving you
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stroke", meta = (ClampMin = "0.0"))
-    float MinStrokeSpeed = 30.f;
+    float MinStrokeSpeed = 20.f;
 
     // Hand speeds above this (cm/s) are clamped, so a wild flail can't launch you
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stroke", meta = (ClampMin = "0.0"))
-    float MaxStrokeSpeed = 300.f;
+    float MaxStrokeSpeed = 400.f;
 
     virtual void TickComponent(float DeltaTime, ELevelTick TickType,
                                FActorComponentTickFunction* ThisTickFunction) override;

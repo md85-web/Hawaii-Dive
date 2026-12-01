@@ -61,7 +61,7 @@ public:
 
     // Drag (1/s) with no zone. Higher = stops faster.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim", meta = (ClampMin = "0.01"))
-    float BaseWaterDrag = 1.f;
+    float BaseWaterDrag = 0.7f;
 
     // Zone drag coefficient is multiplied by this and added to BaseWaterDrag
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim", meta = (ClampMin = "0"))
