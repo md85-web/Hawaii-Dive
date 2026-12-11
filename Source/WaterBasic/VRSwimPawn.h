@@ -86,6 +86,14 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VR")
     TObjectPtr<UMotionControllerComponent> RightController;
 
+    // The controllers' AIM poses (where the controller "points", like a laser). The photo camera is held here
+    // so its lens follows the controller ray instead of the tilted grip pose.
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VR")
+    TObjectPtr<UMotionControllerComponent> LeftAim;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VR")
+    TObjectPtr<UMotionControllerComponent> RightAim;
+
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VR")
     TObjectPtr<UStaticMeshComponent> LeftHandMesh;
 
@@ -194,6 +202,7 @@ private:
     bool bSnapLatched = false;
 
     UMotionControllerComponent* GetHand(EHandSide Side) const;
+    UMotionControllerComponent* GetAim(EHandSide Side) const;
 
     // Moves the chest strap under the headset
     void UpdateCameraHolster();

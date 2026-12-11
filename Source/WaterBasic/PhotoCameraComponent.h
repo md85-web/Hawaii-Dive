@@ -103,6 +103,11 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Photo")
     FPhotoResult TakePhotoFrom(const FVector& ViewLocation, const FVector& ViewDirection);
 
+    // Same, with the frame's width given as a full horizontal angle instead of the settings FOV.
+    // The frame finder uses this: the shot is what the wire frame covers from the diver's eye.
+    UFUNCTION(BlueprintCallable, Category = "Photo")
+    FPhotoResult TakePhotoFromWithFov(const FVector& ViewLocation, const FVector& ViewDirection, float FovDeg);
+
     UFUNCTION(BlueprintPure, Category = "Photo")
     bool IsReady() const;
 
@@ -142,6 +147,9 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UTextRenderComponent> FeedbackText;
+
+    // FOV of the shot being scored (settings FOV, or the frame finder's)
+    float ShotFovDeg = 40.f;
 
     bool bShowDebugCone = true;
     bool bFeedbackVisible = false;

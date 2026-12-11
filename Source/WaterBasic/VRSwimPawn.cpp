@@ -49,6 +49,14 @@ AVRSwimPawn::AVRSwimPawn()
     RightController->SetupAttachment(VROrigin);
     RightController->SetTrackingMotionSource(FName(TEXT("Right")));
 
+    LeftAim = CreateDefaultSubobject<UMotionControllerComponent>(TEXT("LeftAim"));
+    LeftAim->SetupAttachment(VROrigin);
+    LeftAim->SetTrackingMotionSource(FName(TEXT("LeftAim")));
+
+    RightAim = CreateDefaultSubobject<UMotionControllerComponent>(TEXT("RightAim"));
+    RightAim->SetupAttachment(VROrigin);
+    RightAim->SetTrackingMotionSource(FName(TEXT("RightAim")));
+
     // Simple placeholder hands: a 10 cm sphere on each controller
     static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereAsset(
         TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -163,6 +171,11 @@ UMotionControllerComponent* AVRSwimPawn::GetHand(EHandSide Side) const
     return Side == EHandSide::Left ? LeftController.Get() : RightController.Get();
 }
 
+UMotionControllerComponent* AVRSwimPawn::GetAim(EHandSide Side) const
+{
+    return Side == EHandSide::Left ? LeftAim.Get() : RightAim.Get();
+}
+
 void AVRSwimPawn::UpdateCameraHolster()
 {
     if (!CameraHolster || !Camera) return;
@@ -259,7 +272,7 @@ void AVRSwimPawn::OnGrip(EHandSide Side)
     UMotionControllerComponent* Hand = GetHand(Side);
     if (PhotoCamera && PhotoCamera->CanBeGrabbedBy(Hand))
     {
-        PhotoCamera->Grab(Hand, ToControllerHand(Side));
+        PhotoCamera->Grab(Hand, ToControllerHand(Side), GetAim(Side));
         StrokeDetector->SetHandBusy(Side, true);
         Announce(bLeft ? TEXT("Left hand: camera") : TEXT("Right hand: camera"), FColor::Green);
         return;

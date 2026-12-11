@@ -129,6 +129,12 @@ FPhotoResult UPhotoCameraComponent::TakePhoto()
 
 FPhotoResult UPhotoCameraComponent::TakePhotoFrom(const FVector& ViewLocation, const FVector& ViewDirection)
 {
+    return TakePhotoFromWithFov(ViewLocation, ViewDirection, GetSettings()->FieldOfViewDeg);
+}
+
+FPhotoResult UPhotoCameraComponent::TakePhotoFromWithFov(const FVector& ViewLocation, const FVector& ViewDirection, float FovDeg)
+{
+    ShotFovDeg = FMath::Clamp(FovDeg, 1.f, 170.f);
     FPhotoResult Result;
     UWorld* World = GetWorld();
     const FVector Dir = ViewDirection.GetSafeNormal();
@@ -174,7 +180,7 @@ FPhotoResult UPhotoCameraComponent::TakePhotoFrom(const FVector& ViewLocation, c
     TArray<AFishBase*> Nearby;
     if (Registry) Registry->GetFishNear(ViewLocation, S->MaxRange, Nearby);
 
-    const float CosHalfFov = FMath::Cos(FMath::DegreesToRadians(S->FieldOfViewDeg * 0.5f));
+    const float CosHalfFov = FMath::Cos(FMath::DegreesToRadians(ShotFovDeg * 0.5f));
 
     struct FCandidate
     {
@@ -247,7 +253,7 @@ float UPhotoCameraComponent::ScoreFish(const AFishBase* Fish, const FVector& Vie
                                        float& OutCentering, float& OutFraming, float& OutCalm) const
 {
     const UFishSpeciesData* Species = Fish->GetSpecies();
-    const float HalfFovRad = FMath::DegreesToRadians(GetSettings()->FieldOfViewDeg * 0.5f);
+    const float HalfFovRad = FMath::DegreesToRadians(ShotFovDeg * 0.5f);
 
     const FVector ToFish = GetFishCenter(Fish) - ViewLocation;
     const float Dist = FMath::Max(1.f, ToFish.Size());

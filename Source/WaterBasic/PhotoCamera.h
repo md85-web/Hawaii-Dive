@@ -11,6 +11,7 @@ class UStaticMeshComponent;
 class USceneCaptureComponent2D;
 class UTextureRenderTarget2D;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UPhotoCameraComponent;
 
 UENUM(BlueprintType)
@@ -30,9 +31,12 @@ enum class EPhotoCameraState : uint8
 //   - Released anywhere else      -> floats there (neutral buoyancy).
 //   - Floating and the swimmer gets farther than LeashDistance -> returns to the strap (the lanyard).
 //
-// Viewfinder: a SceneCapture2D renders into a small render target shown on the back screen through a
-// dynamic material instance. It's a second render of the scene, so it only runs while held, at
-// ViewfinderRefreshHz (not every frame), and freezes on the photo for a moment after each shot.
+// Aiming: a wire "sports frame finder" on top, like real underwater cameras. You look through it and the
+// photo is what the frame covers from your eye: no live second render. When your eye isn't behind the frame
+// (a hip shot), the photo goes straight down the lens with the settings FOV.
+// The back screen shows the last photo. The SceneCapture2D renders once per shot (for the screen and the
+// journal); a live preview only runs if ViewfinderRefreshHz > 0 in the settings (default 0).
+// Held in the controller's AIM pose when the pawn passes one, so the lens points along the controller ray.
 UCLASS()
 class WATERBASIC_API APhotoCamera : public AActor
 {
@@ -60,15 +64,58 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
     TObjectPtr<UStaticMeshComponent> Screen;
 
+    // The wire frame finder above the body. Its centre is the aiming point; its bars are built from the
+    // Frame* settings below.
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TObjectPtr<USceneComponent> FrameFinder;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TObjectPtr<UStaticMeshComponent> FrameTop;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TObjectPtr<UStaticMeshComponent> FrameBottom;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TObjectPtr<UStaticMeshComponent> FrameLeft;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TObjectPtr<UStaticMeshComponent> FrameRight;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+    TObjectPtr<UStaticMeshComponent> FramePost;
+
+    // Inside size of the frame (width, height), cm. Bigger frame = wider photos at the same arm's length.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera|Frame Finder")
+    FVector2D FrameSize = FVector2D(12.f, 6.75f);
+
+    // Height of the frame's centre above the lens axis, cm
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera|Frame Finder", meta = (Units = "cm"))
+    float FrameHeight = 8.5f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera|Frame Finder", meta = (ClampMin = "0.1", Units = "cm"))
+    float FrameBarThickness = 0.4f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera|Frame Finder")
+    FLinearColor FrameColor = FLinearColor(1.f, 0.8f, 0.05f);
+
+    // Your eye counts as "looking through the frame" within this angle of the lens axis.
+    // Farther off-axis, the shot is a hip shot straight down the lens.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera|Frame Finder", meta = (ClampMin = "1.0", ClampMax = "89.0", Units = "deg"))
+    float FrameMaxEyeAngle = 35.f;
+
+    // Limits on the frame-finder photo's width (the frame covers more when held close to the eye)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera|Frame Finder", meta = (ClampMin = "1.0", Units = "deg"))
+    float MinShotFov = 12.f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera|Frame Finder", meta = (ClampMin = "1.0", Units = "deg"))
+    float MaxShotFov = 75.f;
+
     // A hand this close (cm, from the camera's centre) can grab it
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera", meta = (ClampMin = "1.0", Units = "cm"))
     float GrabRadius = 25.f;
 
-    // Where the camera sits in the hand, relative to the motion controller
+    // Where the camera sits in the hand, relative to the controller's aim pose (or the grip pose if the
+    // pawn gives no aim pose). The aim pose sits at the front of the controller, pointing along its ray.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera")
-    FVector HeldOffset = FVector(6.f, 0.f, 0.f);
+    FVector HeldOffset = FVector(4.f, 0.f, 1.f);
 
-    // Rotation in the hand. Tweak this if the lens doesn't point where the controller points.
+    // Extra rotation in the hand. Zero = the lens points exactly along the controller ray.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera")
     FRotator HeldRotation = FRotator::ZeroRotator;
 
@@ -90,7 +137,9 @@ public:
     // Is this hand close enough, and allowed? (a hand can't grab a camera strapped to that same hand)
     bool CanBeGrabbedBy(const USceneComponent* Hand) const;
 
-    void Grab(USceneComponent* Hand, EControllerHand HandId);
+    // Hand = the grip controller (used for grab/release checks). AimPose = where the camera attaches;
+    // null attaches to Hand itself.
+    void Grab(USceneComponent* Hand, EControllerHand HandId, USceneComponent* AimPose = nullptr);
 
     // Let go: back onto the strap if near it, otherwise floats where it is
     void Release();
@@ -106,13 +155,28 @@ public:
     UFUNCTION(BlueprintPure, Category = "Photo Camera")
     UTextureRenderTarget2D* GetViewfinderTexture() const;
 
+    // Where the next shot would come from: the eye through the frame finder, or the lens (hip shot)
+    UFUNCTION(BlueprintPure, Category = "Photo Camera")
+    bool GetShotView(FVector& OutLocation, FVector& OutDirection, float& OutFovDeg) const;
+
+    // For the console test (Photo.Hold): hold the camera in front of the given view component
+    void HoldInFront(USceneComponent* View, const FVector& Offset);
+
 protected:
+    virtual void OnConstruction(const FTransform& Transform) override;
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void Tick(float DeltaSeconds) override;
 
 private:
     void SetState(EPhotoCameraState NewState);
+    void LayoutFrameFinder();
+
+    // The view of the shot in progress, so HandleShutter captures exactly what was scored
+    bool bHasPendingShot = false;
+    FVector PendingShotLocation = FVector::ZeroVector;
+    FVector PendingShotDirection = FVector::ForwardVector;
+    float PendingShotFov = 40.f;
 
     // Viewfinder
     void SetupViewfinder();
@@ -135,6 +199,10 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> ViewfinderMaterial;
+
+    // /Game/UI/Camera/M_CameraScreen, used when the settings asset has no Viewfinder Material
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> DefaultScreenMaterial;
 
     FTimerHandle LiveTimer;
     FTimerHandle ReviewTimer;

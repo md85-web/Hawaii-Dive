@@ -42,9 +42,10 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Viewfinder", meta = (ClampMin = "16"))
     FIntPoint ViewfinderResolution = FIntPoint(512, 288);
 
-    // Live preview refresh rate while the camera is held. 0 = only update when a photo is taken.
+    // Live preview refresh rate while the camera is held. 0 (default) = no live preview: you aim with the
+    // wire frame finder, and the screen only shows the last photo, so there is no second render per frame.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Viewfinder", meta = (ClampMin = "0.0", ClampMax = "90.0", Units = "Hz"))
-    float ViewfinderRefreshHz = 15.f;
+    float ViewfinderRefreshHz = 0.f;
 
     // The viewfinder doesn't draw anything beyond this. Cheap win underwater, where you can't see far anyway.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Viewfinder", meta = (ClampMin = "100.0", Units = "cm"))
