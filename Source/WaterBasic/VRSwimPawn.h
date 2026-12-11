@@ -17,6 +17,7 @@ class UVRComfortComponent;
 class APhotoCamera;
 class UPhotoCameraSettings;
 class UDiveWristDisplay;
+class ADiveMenu;
 class UMotionControllerComponent;
 struct FInputActionValue;
 
@@ -118,6 +119,23 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
     TObjectPtr<UInputAction> RightTriggerAction;
 
+    // ---- Menu: left controller menu button opens Resume / Return to Hub / Exit Game ----
+
+    // Defaults to /Game/Game/InputActions/IA_Menu (mapped to OculusTouch_Left_Menu_Click in IMC_VRSwim)
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+    TObjectPtr<UInputAction> MenuAction;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Menu")
+    TSubclassOf<ADiveMenu> MenuClass;
+
+    // Where the menu opens, from the eyes: X = forward (along where you're facing), Y = right, Z = up
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Menu")
+    FVector MenuOffset = FVector(40.f, 0.f, -12.f);
+
+    // Opens the menu, or closes it if it's open. Console: ToggleMenu
+    UFUNCTION(Exec, BlueprintCallable, Category = "Menu")
+    void ToggleMenu();
+
     // ---- Debug ----
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
     float HandSphereRadius = 5.f;
@@ -169,6 +187,9 @@ private:
     void OnTrigger(EHandSide Side);
     void OnSnapTurn(const FInputActionValue& Value);
     void OnSnapTurnReleased();
+    void OnMenu() { ToggleMenu(); }
+
+    TWeakObjectPtr<ADiveMenu> ActiveMenu;
 
     bool bSnapLatched = false;
 

@@ -23,6 +23,7 @@
 #include "PhotoCamera.h"
 #include "PhotoCameraComponent.h"
 #include "DiveWristDisplay.h"
+#include "DiveMenu.h"
 #include "Engine/World.h"
 #include "InputActionValue.h"
 
@@ -93,6 +94,11 @@ AVRSwimPawn::AVRSwimPawn()
     WristDisplay->SetupAttachment(LeftController);
     WristDisplay->SetRelativeLocation(FVector(-6.f, 0.f, 6.f));
     WristDisplay->SetRelativeRotation(FRotator(45.f, 180.f, 0.f));
+
+    // Menu (left controller menu button)
+    static ConstructorHelpers::FObjectFinder<UInputAction> MenuActionAsset(TEXT("/Game/Game/InputActions/IA_Menu.IA_Menu"));
+    if (MenuActionAsset.Succeeded()) MenuAction = MenuActionAsset.Object;
+    MenuClass = ADiveMenu::StaticClass();
 }
 
 void AVRSwimPawn::BeginPlay()
@@ -144,6 +150,10 @@ void AVRSwimPawn::EndPlay(const EEndPlayReason::Type EndPlayReason)
     {
         PhotoCamera->Destroy();
         PhotoCamera = nullptr;
+    }
+    if (ADiveMenu* Menu = ActiveMenu.Get())
+    {
+        Menu->Destroy();
     }
     Super::EndPlay(EndPlayReason);
 }
@@ -220,6 +230,11 @@ void AVRSwimPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponen
         {
             Input->BindAction(SnapTurnAction, ETriggerEvent::Triggered, this, &AVRSwimPawn::OnSnapTurn);
             Input->BindAction(SnapTurnAction, ETriggerEvent::Completed, this, &AVRSwimPawn::OnSnapTurnReleased);
+        }
+
+        if (MenuAction)
+        {
+            Input->BindAction(MenuAction, ETriggerEvent::Started, this, &AVRSwimPawn::OnMenu);
         }
     }
     else
@@ -407,4 +422,30 @@ void AVRSwimPawn::Tick(float DeltaSeconds)
     // Axes at the origin: should NOT move when you physically walk
     DrawDebugCoordinateSystem(World, VROrigin->GetComponentLocation(), VROrigin->GetComponentRotation(),
                               30.f, false, -1.f, 0, 2.f);
+}
+
+void AVRSwimPawn::ToggleMenu()
+{
+    if (ADiveMenu* Open = ActiveMenu.Get())
+    {
+        Open->Close();
+        ActiveMenu = nullptr;
+        return;
+    }
+    if (!MenuClass || !Camera) return;
+
+    // In front of the eyes, level (only the head's turn left/right), turned to face you
+    const FRotator Yaw(0.f, Camera->GetComponentRotation().Yaw, 0.f);
+    const FVector Location = Camera->GetComponentLocation() + Yaw.RotateVector(MenuOffset);
+    FActorSpawnParameters Params;
+    Params.Owner = this;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    ADiveMenu* Menu = GetWorld()->SpawnActor<ADiveMenu>(MenuClass, Location, Yaw + FRotator(0.f, 180.f, 0.f), Params);
+    if (Menu)
+    {
+        // Swims along with you
+        Menu->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
+        ActiveMenu = Menu;
+    }
+    Announce(Menu ? TEXT("Menu open") : TEXT("Menu failed to open"), FColor::White);
 }
