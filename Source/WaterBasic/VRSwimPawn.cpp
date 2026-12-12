@@ -388,6 +388,12 @@ void AVRSwimPawn::ApplyWalkInput()
     if (!Swim || !(Swim->IsWalking() || Swim->CanWade() || Swim->IsFloating()) || !Camera) return;
 
     FVector2D Stick = MoveStick;
+    // Forward/back is read straight from the left stick's Y axis (the action only carries left/right)
+    if (const APlayerController* PC = Cast<APlayerController>(GetController()))
+    {
+        const float Fwd = PC->GetInputAnalogKeyState(EKeys::OculusTouch_Left_Thumbstick_Y);
+        Stick.Y = FMath::Abs(Fwd) > FMath::Abs(PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftY)) ? Fwd : PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftY);
+    }
     const float Mag = Stick.Size();
     if (Mag < MoveDeadZone) return;
     // Rescale so movement starts at zero just past the dead zone
