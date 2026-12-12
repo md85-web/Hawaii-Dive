@@ -14,6 +14,7 @@ class UInputAction;
 class UHandMotionTracker;
 class USwimMovementComponent;
 class UVRComfortComponent;
+class UWaterSoundscape;
 class APhotoCamera;
 class UPhotoCameraSettings;
 class UDiveWristDisplay;
@@ -32,6 +33,10 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Swim")
     TObjectPtr<USwimMovementComponent> Swim;
     
+    // Music, waves, underwater ambience, footsteps and splashes
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sound")
+    TObjectPtr<UWaterSoundscape> Soundscape;
+
     // ---- EX 13: comfort (vignette + snap turn) ----
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VR")
     TObjectPtr<UVRComfortComponent> Comfort;

@@ -5,6 +5,7 @@
 #include "SwimMovementComponent.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FSwimBoundaryEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FSwimStepEvent, bool, bInWaterStep);
 
 UCLASS(ClassGroup = (Movement), meta = (BlueprintSpawnableComponent))
 class WATERBASIC_API USwimMovementComponent : public UPawnMovementComponent
@@ -189,14 +190,38 @@ public:
 
     // You can stand while the water over the ground is at most this deep (cm); deeper and you float
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Walk", meta = (ClampMin = "0"))
-    float WadeDepthCm = 80.f;
+    float WadeDepthCm = 110.f;
 
     // How quickly the floor height follows steps and slopes (1/s)
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Walk", meta = (ClampMin = "0.1"))
     float StepSmoothing = 15.f;
 
+    // Wading: while swimming in shallow water, pushing the thumbstick lowers you to the seabed and walks you out.
+    // This is how far below you (cm) the seabed may be for that to engage.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Walk", meta = (ClampMin = "0"))
+    float WadeReachCm = 220.f;
+
+    // Pushing the thumbstick while treading water at the surface moves you along it at this speed (cm/s)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Walk", meta = (ClampMin = "0"))
+    float SurfaceMoveSpeed = 140.f;
+
+    // Distance between footstep events while walking or wading (cm)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Walk", meta = (ClampMin = "10"))
+    float StepLengthCm = 75.f;
+
+    // Fired each stride while walking. bInWaterStep is true while wading through water.
+    UPROPERTY(BlueprintAssignable, Category = "Walk")
+    FSwimStepEvent OnFootstep;
+
+    UFUNCTION(BlueprintPure, Category = "Walk")
+    bool IsFloating() const { return bIsFloating; }
+
     UFUNCTION(BlueprintPure, Category = "Walk")
     bool IsWalking() const { return bWalking; }
+
+    // True while in shallow water with walkable seabed below: the thumbstick can wade you toward the shore
+    UFUNCTION(BlueprintPure, Category = "Walk")
+    bool CanWade() const { return bWadeAvailable; }
 
     // Jump from the ground or from floating on the surface (no effect in water)
     void Jump();
@@ -227,6 +252,8 @@ private:
 
     // Walking
     bool bWalking = false;
+    float StepAccum = 0.f;
+    bool bWadeAvailable = false;
     bool FindGround(const FVector& At, float TopZ, float BottomZ, float& OutGroundZ) const;
     bool CanStandOn(float GroundZ) const;
     void TickWalking(const FVector& Start, const FVector& Input, float DeltaTime);

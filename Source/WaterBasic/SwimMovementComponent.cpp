@@ -225,6 +225,13 @@ void USwimMovementComponent::TickWalking(const FVector& Start, const FVector& In
     Move.Z = NewZ - OriginLoc.Z;
     UpdatedComponent->AddWorldOffset(Move, false);
 
+    StepAccum += FVector(Move.X, Move.Y, 0.f).Size();
+    if (StepAccum >= StepLengthCm)
+    {
+        StepAccum = 0.f;
+        OnFootstep.Broadcast(bInWater || GroundZ < CachedSurfaceZ);
+    }
+
     bGrounded = true;
     bIsFloating = false;
     BobWeight = 0.f;
@@ -304,22 +311,42 @@ void USwimMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType,
     SurfaceDiveCharge = FMath::Max(SurfaceDiveCharge - DiveChargeDecay * DeltaTime, 0.f);
     UpdateWaterState(Start, Input);
 
-    // ---- Standing / walking on land ----
-    if (bEnableWalking && !bInWater && !bPulseActive)
+    // ---- Standing / walking on land (and wading through shallows) ----
+    bWadeAvailable = false;
+    bool bWadeIntent = false;
+    if (bEnableWalking && bInWater && !bPulseActive)
+    {
+        // Shallow water with walkable seabed below: the stick can wade us down and out
+        const float OriginZ = UpdatedComponent->GetComponentLocation().Z;
+        float WGround = 0.f;
+        if (FindGround(Start, OriginZ + MaxStepUp + 20.f, OriginZ - WadeReachCm, WGround) && CanStandOn(WGround))
+        {
+            bWadeAvailable = true;
+            bWadeIntent = bWalking || !Input.IsNearlyZero();
+        }
+    }
+    if (bEnableWalking && (!bInWater || bWadeIntent) && !bPulseActive)
     {
         const float OriginZ = UpdatedComponent->GetComponentLocation().Z;
         float GroundZ = 0.f;
         const float Top = OriginZ + (bWalking ? MaxStepUp + 20.f : ProbeHeightCm);
         // A long frame (level-load hitch) can drop the body further than the 60 cm window: widen it by the fall distance
         const float FallDist = FMath::Max(-Velocity.Z, 0.f) * DeltaTime;
-        const float Bottom = OriginZ - (bWalking ? MaxStepUp * 2.f : 60.f + FallDist);
+        const float Bottom = OriginZ - (bWalking ? MaxStepUp * 2.f : (bWadeIntent ? WadeReachCm : 60.f + FallDist));
         const bool bGround = FindGround(Start, Top, Bottom, GroundZ) && CanStandOn(GroundZ);
 
         if (bWalking && !bGround)
         {
             bWalking = false;                       // walked off a drop or into deep water
         }
-        else if (!bWalking && bGround && Velocity.Z <= 0.f && OriginZ <= GroundZ + 5.f + (bHeadCollision ? HeadRadius : 0.f) + FallDist)   // head push-back can hold us a head-radius above the floor when the camera is low
+        else if (!bWalking && bGround && bWadeIntent && OriginZ > GroundZ + MaxStepUp)
+        {
+            // Wading in: sink gently to the seabed, then start walking
+            UpdatedComponent->AddWorldOffset(FVector(0.f, 0.f, -FMath::Min(200.f * DeltaTime, OriginZ - GroundZ - MaxStepUp * 0.5f)), false);
+            Velocity = FVector::ZeroVector;
+            return;
+        }
+        else if (!bWalking && bGround && (bWadeIntent || Velocity.Z <= 0.f) && OriginZ <= GroundZ + (bWadeIntent ? MaxStepUp : 5.f) + (bHeadCollision ? HeadRadius : 0.f) + FallDist)   // head push-back can hold us a head-radius above the floor when the camera is low
         {
             bWalking = true;                        // landed, or waded/climbed out of the water
             bGrounded = true;
@@ -368,6 +395,17 @@ void USwimMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType,
             bMeasuringGlide = true;
             Delta += IntegrateSegment(FVector::ZeroVector, DeltaTime - ThrustTime);
         }
+    }
+    else if (bIsFloating && !bInWater && !Input.IsNearlyZero())
+    {
+        // Treading water at the surface: the stick glides you along it
+        Delta = IntegrateSegment(FVector::ZeroVector, DeltaTime);
+        const FVector Target(Input.X * SurfaceMoveSpeed, Input.Y * SurfaceMoveSpeed, 0.f);
+        const float Blend = 1.f - FMath::Exp(-6.f * DeltaTime);
+        Velocity.X = FMath::Lerp(Velocity.X, Target.X, Blend);
+        Velocity.Y = FMath::Lerp(Velocity.Y, Target.Y, Blend);
+        Delta.X = Velocity.X * DeltaTime;
+        Delta.Y = Velocity.Y * DeltaTime;
     }
     else
     {

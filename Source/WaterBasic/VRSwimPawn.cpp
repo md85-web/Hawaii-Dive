@@ -20,6 +20,7 @@
 #include "DrawDebugHelpers.h"
 #include "SwimDebug.h"
 #include "VRComfortComponent.h"
+#include "WaterSoundscape.h"
 #include "PhotoCamera.h"
 #include "PhotoCameraComponent.h"
 #include "DiveWristDisplay.h"
@@ -88,6 +89,7 @@ AVRSwimPawn::AVRSwimPawn()
     
     // EX 13: comfort (vignette + snap turn)
     Comfort = CreateDefaultSubobject<UVRComfortComponent>(TEXT("Comfort"));
+    Soundscape = CreateDefaultSubobject<UWaterSoundscape>(TEXT("Soundscape"));
 
     // Photo hunt: chest strap. Attached to the tracking origin and moved under the headset every
     // frame (UpdateCameraHolster). The camera itself is a separate actor spawned in BeginPlay.
@@ -382,8 +384,8 @@ void AVRSwimPawn::OnMove(const FInputActionValue& Value)
 
 void AVRSwimPawn::ApplyWalkInput()
 {
-    // The stick only walks; in the water you swim with your arms
-    if (!Swim || !Swim->IsWalking() || !Camera) return;
+    // The stick walks on land and wades through shallows; in deeper water you swim with your arms
+    if (!Swim || !(Swim->IsWalking() || Swim->CanWade() || Swim->IsFloating()) || !Camera) return;
 
     FVector2D Stick = MoveStick;
     const float Mag = Stick.Size();
