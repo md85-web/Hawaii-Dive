@@ -106,6 +106,8 @@ AVRSwimPawn::AVRSwimPawn()
     // Menu (left controller menu button)
     static ConstructorHelpers::FObjectFinder<UInputAction> MenuActionAsset(TEXT("/Game/Game/InputActions/IA_Menu.IA_Menu"));
     if (MenuActionAsset.Succeeded()) MenuAction = MenuActionAsset.Object;
+    static ConstructorHelpers::FObjectFinder<UInputAction> MoveActionAsset(TEXT("/Game/Game/InputActions/IA_Move.IA_Move"));
+    if (MoveActionAsset.Succeeded()) MoveAction = MoveActionAsset.Object;
     MenuClass = ADiveMenu::StaticClass();
 }
 
@@ -249,6 +251,11 @@ void AVRSwimPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponen
         {
             Input->BindAction(MenuAction, ETriggerEvent::Started, this, &AVRSwimPawn::OnMenu);
         }
+        if (MoveAction)
+        {
+            Input->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AVRSwimPawn::OnMove);
+            Input->BindAction(MoveAction, ETriggerEvent::Completed, this, &AVRSwimPawn::OnMoveReleased);
+        }
     }
     else
     {
@@ -367,6 +374,29 @@ void AVRSwimPawn::OnSnapTurn(const FInputActionValue& Value)
 
 void AVRSwimPawn::OnSnapTurnReleased() { bSnapLatched = false; }
 
+void AVRSwimPawn::OnMove(const FInputActionValue& Value)
+{
+    bDebugStick = false;
+    MoveStick = Value.Get<FVector2D>();
+}
+
+void AVRSwimPawn::ApplyWalkInput()
+{
+    // The stick only walks; in the water you swim with your arms
+    if (!Swim || !Swim->IsWalking() || !Camera) return;
+
+    FVector2D Stick = MoveStick;
+    const float Mag = Stick.Size();
+    if (Mag < MoveDeadZone) return;
+    // Rescale so movement starts at zero just past the dead zone
+    Stick = Stick / Mag * FMath::Clamp((Mag - MoveDeadZone) / (1.f - MoveDeadZone), 0.f, 1.f);
+
+    // Forward = where the head faces (flattened)
+    const FRotator Yaw(0.f, Camera->GetComponentRotation().Yaw, 0.f);
+    const FVector Dir = Yaw.RotateVector(FVector(Stick.Y, Stick.X, 0.f));
+    AddMovementInput(Dir, 1.f);
+}
+
 void AVRSwimPawn::ToggleVignette()
 {
     Comfort->bVignetteEnabled = !Comfort->bVignetteEnabled;
@@ -385,6 +415,9 @@ void AVRSwimPawn::Tick(float DeltaSeconds)
 
     // Chest strap follows the headset (the holstered camera rides along with it)
     UpdateCameraHolster();
+
+    // Thumbstick walking on land (fed before the movement component ticks next frame)
+    ApplyWalkInput();
 
     // ---- Debug drawing: everything below obeys the one master switch (console: Swim.Debug 0/1) ----
     if (!SwimDebug::IsEnabled()) return;

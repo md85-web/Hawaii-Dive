@@ -57,6 +57,19 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Steering|Flee", meta = (ClampMin = "1.0"))
     float CalmDistanceMultiplier = 1.5f;
 
+    // ---- Personal space (keeps fish out of the diver's head) ----
+
+    // However slowly the diver drifts in, a fish steers away inside this distance from the head (cm, plus the fish's size)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Steering|Personal Space", meta = (ClampMin = "0.0", Units = "cm"))
+    float PersonalSpace = 120.f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Steering|Personal Space", meta = (ClampMin = "0.0"))
+    float PersonalSpaceWeight = 3.f;
+
+    // Hard limit: the fish is moved out if it is ever closer than this to the head (cm, plus the fish's size)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Steering|Personal Space", meta = (ClampMin = "0.0", Units = "cm"))
+    float MinHeadClearance = 35.f;
+
     // ---- School ----
 
     // Neighbour search rate. The registry query is the expensive part, so it runs at ~5 Hz;
@@ -192,6 +205,8 @@ private:
     FVector AvoidDesired = FVector::ZeroVector;
     float AvoidTimer = 0.f;
     bool bAvoidHit = false;
+    float FishRadius = -1.f;   // half the mesh's largest extent, measured once
+    float GetFishRadius();
     FVector LastProbeStart = FVector::ZeroVector;
     FVector LastProbeEnd = FVector::ZeroVector;
     FVector LastProbeHit = FVector::ZeroVector;

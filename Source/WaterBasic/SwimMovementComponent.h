@@ -35,6 +35,24 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Swim|VR")
     float ProbeRadius = 30.f;
 
+    /** Keep the headset out of the ground, rocks, coral and trunks: a small sphere is swept from the body to the head,
+     *  and if it hits something the whole pawn is pushed back so the head stops at the surface. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Swim|Head Collision")
+    bool bHeadCollision = true;
+
+    /** Radius of the head sphere (cm). A bit bigger than the near clip plane so you can't see through a surface. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Swim|Head Collision", meta=(ClampMin="2"))
+    float HeadRadius = 15.f;
+
+    /** If the head can't be pushed out (e.g. kneeling into the ground while walking), the view fades to black
+     *  over this much remaining depth (cm). 0 = never fade. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Swim|Head Collision", meta=(ClampMin="0"))
+    float HeadFadeDepth = 15.f;
+
+    /** How fast the fade follows (per second). */
+    UPROPERTY(EditAnywhere, Category="Swim|Head Collision", meta=(ClampMin="0.1"))
+    float HeadFadeSpeed = 12.f;
+
     /** At the surface, this much accumulated downward stroke (cm/s) triggers a dive. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Swim|VR")
     float StrokeDiveThreshold = 60.f;
@@ -149,6 +167,37 @@ public:
     UFUNCTION(BlueprintPure, Category = "Swim")
     bool IsInWater() const { return bInWater; }
 
+    // ---- Walking on land (standing mode outside the water) ----
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Walk")
+    bool bEnableWalking = true;
+
+    // Thumbstick walking speed (cm/s). Kept slow for VR comfort.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Walk", meta = (ClampMin = "0"))
+    float WalkSpeed = 150.f;
+
+    // How quickly walking speed follows the stick (1/s)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Walk", meta = (ClampMin = "0.1"))
+    float WalkResponse = 8.f;
+
+    // Highest step (cm) you can walk up in one go; drops deeper than twice this make you fall
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Walk", meta = (ClampMin = "0"))
+    float MaxStepUp = 45.f;
+
+    // Steeper ground than this (degrees) can't be stood on
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Walk", meta = (ClampMin = "0", ClampMax = "89"))
+    float MaxWalkSlopeDeg = 50.f;
+
+    // You can stand while the water over the ground is at most this deep (cm); deeper and you float
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Walk", meta = (ClampMin = "0"))
+    float WadeDepthCm = 80.f;
+
+    // How quickly the floor height follows steps and slopes (1/s)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Walk", meta = (ClampMin = "0.1"))
+    float StepSmoothing = 15.f;
+
+    UFUNCTION(BlueprintPure, Category = "Walk")
+    bool IsWalking() const { return bWalking; }
+
     // Jump from the ground or from floating on the surface (no effect in water)
     void Jump();
 
@@ -165,6 +214,9 @@ private:
     TWeakObjectPtr<USceneComponent> WaterProbe;
    float SurfaceDiveCharge = 0.f;
    FVector ResolveProbeMove(const FVector& ProbeStart, const FVector& Delta, FHitResult& OutHit);
+    void ResolveHead(float DeltaTime);
+    float HeadFade = 0.f;
+    bool bHeadFadeActive = false;
     void UpdateWaterState(const FVector& Location, const FVector& Input);
     void SetInWater(bool bNew, bool bDeliberateDive = false);
     FVector IntegrateSegment(const FVector& Input, float Dt);
@@ -172,6 +224,12 @@ private:
 
     bool bInWater = false;
     float CurrentDrag = 1.f;
+
+    // Walking
+    bool bWalking = false;
+    bool FindGround(const FVector& At, float TopZ, float BottomZ, float& OutGroundZ) const;
+    bool CanStandOn(float GroundZ) const;
+    void TickWalking(const FVector& Start, const FVector& Input, float DeltaTime);
 
     // Surface state
     bool bHasZone = false;

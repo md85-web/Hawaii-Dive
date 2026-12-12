@@ -11,6 +11,7 @@
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
 #include "Stats/Stats.h"
+#include "Components/StaticMeshComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogFishSteering, Log, All);
 
@@ -78,14 +79,46 @@ void UFishSteeringComponent::TickComponent(float DeltaTime, ELevelTick TickType,
     // While fleeing, wander is turned almost off so it can't drag the fish back toward the diver.
     float WanderScale = Neighbors.Num() > 0 ? Species->SchoolWanderScale : 1.f;
     if (bFleeing) WanderScale = 0.1f;
+    // Personal space: steer out of the diver's way even when they drift in too slowly to scare the fish
+    FVector SpaceDesired = FVector::ZeroVector;
+    const UFishRegistrySubsystem* SpaceRegistry = GetWorld() ? GetWorld()->GetSubsystem<UFishRegistrySubsystem>() : nullptr;
+    const bool bHaveHead = SpaceRegistry && SpaceRegistry->HasPlayerView();
+    const FVector HeadLoc = bHaveHead ? SpaceRegistry->GetPlayerViewLocation() : FVector::ZeroVector;
+    const float Size = GetFishRadius();
+    if (bHaveHead && PersonalSpace > 0.f)
+    {
+        const FVector Away = Location - HeadLoc;
+        const float Dist = Away.Size();
+        const float Range = PersonalSpace + Size;
+        if (Dist < Range)
+        {
+            const FVector Dir = Dist > 1.f ? Away / Dist : GetOwner()->GetActorRightVector();
+            SpaceDesired = Dir * Species->MaxSpeed * (1.f - Dist / Range);
+        }
+    }
+
     FVector Desired = FleeDesired * FleeWeight + WanderDesired * WanderWeight * WanderScale + SchoolDesired
-                    + AvoidVel * AvoidWeight;
+                    + AvoidVel * AvoidWeight + SpaceDesired * PersonalSpaceWeight;
     Desired = Desired.GetClampedToMaxSize(Species->MaxSpeed);
 
     float TurnMultiplier = 1.f;
     if (bFleeing)  TurnMultiplier = FMath::Max(TurnMultiplier, FleeTurnRateMultiplier);
     if (bAvoidHit) TurnMultiplier = FMath::Max(TurnMultiplier, AvoidTurnRateMultiplier);
     ApplySteering(*Species, Desired, DeltaTime, TurnMultiplier);
+
+    // Hard clearance: never let the fish sit inside the diver's head, whatever the steering managed
+    if (bHaveHead && MinHeadClearance > 0.f)
+    {
+        const FVector Now = GetOwner()->GetActorLocation();
+        const FVector Away = Now - HeadLoc;
+        const float Dist = Away.Size();
+        const float MinDist = MinHeadClearance + Size;
+        if (Dist < MinDist)
+        {
+            const FVector Dir = Dist > 1.f ? Away / Dist : GetOwner()->GetActorRightVector();
+            GetOwner()->SetActorLocation(HeadLoc + Dir * MinDist);
+        }
+    }
 
     // Swim animation follows the speed; far fish (LOD tier 2) stop wiggling
     if (Fish.IsValid())
@@ -571,3 +604,17 @@ static FAutoConsoleCommandWithWorld GFishPerfCommand(
         UE_LOG(LogFishSteering, Log, TEXT("%s"), *Line);
         if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 8.f, FColor::Cyan, Line);
     }));
+
+float UFishSteeringComponent::GetFishRadius()
+{
+    if (FishRadius < 0.f)
+    {
+        FishRadius = 0.f;
+        if (Fish.IsValid() && Fish->Mesh)
+        {
+            // Bounds already include the fish's scale; use the longest half-extent (nose to tail / 2)
+            FishRadius = Fish->Mesh->Bounds.BoxExtent.GetMax();
+        }
+    }
+    return FishRadius;
+}

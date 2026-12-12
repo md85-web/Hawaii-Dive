@@ -57,7 +57,12 @@ void AZoneActor::UpdateSurface()
     const FVector Extent = Box->GetUnscaledBoxExtent();
     Surface->SetRelativeLocation(FVector(0.f, 0.f, Extent.Z));
     Surface->SetRelativeRotation(FRotator::ZeroRotator);
-    Surface->SetRelativeScale3D(FVector(2.f * Extent.X / PlaneMeshSize, 2.f * Extent.Y / PlaneMeshSize, 1.f));
+    // The box may be scaled; the margin is in world cm, so convert it to box space
+    const FVector BoxScale = Box->GetComponentScale().GetAbs();
+    const float MarginX = BoxScale.X > KINDA_SMALL_NUMBER ? SurfaceVisualMargin / BoxScale.X : 0.f;
+    const float MarginY = BoxScale.Y > KINDA_SMALL_NUMBER ? SurfaceVisualMargin / BoxScale.Y : 0.f;
+    Surface->SetRelativeScale3D(FVector(2.f * (Extent.X + MarginX) / PlaneMeshSize, 2.f * (Extent.Y + MarginY) / PlaneMeshSize, 1.f));
+    if (SurfaceVisualMargin > 0.f) Surface->SetCullDistance(0.f);   // never cull the horizon
 
     UMaterialInterface* Material = GetSurfaceMaterial();
     const bool bVisible = bShowSurface && Material != nullptr;

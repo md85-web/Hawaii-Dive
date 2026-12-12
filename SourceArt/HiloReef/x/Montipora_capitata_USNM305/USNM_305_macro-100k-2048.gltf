@@ -1,0 +1,133 @@
+{
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5126,
+      "count": 69090,
+      "max": [
+        0.0165199991315603,
+        0.00663599977269769,
+        0.0124559998512268
+      ],
+      "min": [
+        -0.0165199991315603,
+        -0.00667200004681945,
+        -0.0124559998512268
+      ],
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 1,
+      "componentType": 5126,
+      "count": 69090,
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 2,
+      "componentType": 5126,
+      "count": 69090,
+      "type": "VEC2"
+    },
+    {
+      "bufferView": 3,
+      "componentType": 5125,
+      "count": 299985,
+      "type": "SCALAR"
+    }
+  ],
+  "asset": {
+    "generator": "MeshSmith mesh conversion tool",
+    "version": "2.0"
+  },
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteLength": 829080,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteLength": 829080,
+      "byteOffset": 829080,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteLength": 552720,
+      "byteOffset": 1658160,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteLength": 1199940,
+      "byteOffset": 2210880,
+      "target": 34963
+    }
+  ],
+  "buffers": [
+    {
+      "byteLength": 3410820,
+      "uri": "USNM_305_macro-100k-2048.bin"
+    }
+  ],
+  "images": [
+    {
+      "uri": "USNM_305_macro-100k-2048-occlusion.jpg"
+    },
+    {
+      "uri": "USNM_305_macro-100k-2048-normals.jpg"
+    }
+  ],
+  "materials": [
+    {
+      "name": "default",
+      "normalTexture": {
+        "index": 1
+      },
+      "occlusionTexture": {
+        "index": 0
+      },
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0.100000001490116,
+        "roughnessFactor": 0.800000011920929
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "primitives": [
+        {
+          "attributes": {
+            "NORMAL": 1,
+            "POSITION": 0,
+            "TEXCOORD_0": 2
+          },
+          "indices": 3,
+          "material": 0,
+          "mode": 4
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "mesh": 0
+    }
+  ],
+  "scene": 0,
+  "scenes": [
+    {
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "textures": [
+    {
+      "source": 0
+    },
+    {
+      "source": 1
+    }
+  ]
+}

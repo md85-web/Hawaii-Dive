@@ -133,6 +133,18 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
     TObjectPtr<UInputAction> MenuAction;
 
+    // Left thumbstick (Axis2D) walking on land. Defaults to /Game/Game/InputActions/IA_Move
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+    TObjectPtr<UInputAction> MoveAction;
+
+    // Stick values below this are ignored (Quest sticks drift a little)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
+    float MoveDeadZone = 0.2f;
+
+    // Desktop testing without a headset. Console: Walk.Stick <X> <Y>  (Walk.Stick 0 0 stops)
+    UFUNCTION(Exec)
+    void WalkStick(float X, float Y) { MoveStick = FVector2D(X, Y); bDebugStick = !MoveStick.IsNearlyZero(); }
+
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Menu")
     TSubclassOf<ADiveMenu> MenuClass;
 
@@ -200,6 +212,11 @@ private:
     TWeakObjectPtr<ADiveMenu> ActiveMenu;
 
     bool bSnapLatched = false;
+    FVector2D MoveStick = FVector2D::ZeroVector;
+    bool bDebugStick = false;
+    void OnMove(const FInputActionValue& Value);
+    void OnMoveReleased() { if (!bDebugStick) MoveStick = FVector2D::ZeroVector; }
+    void ApplyWalkInput();
 
     UMotionControllerComponent* GetHand(EHandSide Side) const;
     UMotionControllerComponent* GetAim(EHandSide Side) const;

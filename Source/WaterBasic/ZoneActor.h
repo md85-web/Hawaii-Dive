@@ -55,6 +55,11 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zone|Surface")
     TObjectPtr<UMaterialInterface> SurfaceMaterialOverride = nullptr;
 
+    // Draw the surface this far (cm) past the box on every side, e.g. out to the horizon.
+    // Visual only: swimming, fog and fish still use the box.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zone|Surface", meta = (ClampMin = "0"))
+    float SurfaceVisualMargin = 0.f;
+
     // The surface material in use (override, else the settings asset's), or null for none
     UMaterialInterface* GetSurfaceMaterial() const;
 

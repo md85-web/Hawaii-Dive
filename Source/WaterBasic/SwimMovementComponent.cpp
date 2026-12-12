@@ -6,6 +6,8 @@
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 #include "CollisionQueryParams.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSwim, Log, All);
 
@@ -81,6 +83,13 @@ void USwimMovementComponent::UpdateWaterState(const FVector& Location, const FVe
     {
         if (Depth > 0.f) bHasSubmerged = true;
 
+        // Plunged in by a hitch (or spawned) but clearly standing in the air above the water: leave the water state so we can
+        // walk or float. (The easy-exit rule below needs a full submersion first.)
+        if (!bHasSubmerged && GraceRemaining <= 0.f && !bWantsDive && Depth < -(SurfaceRestOffset + BobAmplitude + 25.f))
+        {
+            SetInWater(false);
+        }
+
         // Easy exit, but only after being fully under at least once since entering
         if (bHasSubmerged && GraceRemaining <= 0.f && !bWantsDive && Depth <= -ExitHysteresis)
         {
@@ -135,11 +144,104 @@ FVector USwimMovementComponent::IntegrateSegment(const FVector& Input, float Dt)
     return Delta;
 }
 
+bool USwimMovementComponent::FindGround(const FVector& At, float TopZ, float BottomZ, float& OutGroundZ) const
+{
+    const UWorld* World = GetWorld();
+    if (!World || TopZ <= BottomZ) return false;
+
+    constexpr float R = 15.f;
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(WalkGround), false, PawnOwner);
+    FHitResult Hit;
+    const FVector From(At.X, At.Y, TopZ + R);
+    const FVector To(At.X, At.Y, BottomZ + R);
+    if (!World->SweepSingleByChannel(Hit, From, To, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(R), Params))
+    {
+        return false;
+    }
+    if (Hit.bStartPenetrating) return false;
+    if (Hit.ImpactNormal.Z < FMath::Cos(FMath::DegreesToRadians(MaxWalkSlopeDeg))) return false;
+    OutGroundZ = Hit.Location.Z - R;   // sphere bottom: smooth over small bumps
+    return true;
+}
+
+bool USwimMovementComponent::CanStandOn(float GroundZ) const
+{
+    // Outside every water zone any ground will do; inside one, the water over it must be shallow
+    return !bHasZone || GroundZ >= CachedSurfaceZ - WadeDepthCm;
+}
+
+void USwimMovementComponent::TickWalking(const FVector& Start, const FVector& Input, float DeltaTime)
+{
+    // Horizontal: ease toward stick * WalkSpeed (exact, frame-rate independent)
+    const FVector Target(Input.X * WalkSpeed, Input.Y * WalkSpeed, 0.f);
+    const float Blend = 1.f - FMath::Exp(-WalkResponse * DeltaTime);
+    Velocity = FVector(FMath::Lerp(Velocity.X, Target.X, Blend), FMath::Lerp(Velocity.Y, Target.Y, Blend), 0.f);
+    if (Velocity.SizeSquared() < 1.f && Input.IsNearlyZero()) Velocity = FVector::ZeroVector;
+
+    FVector Move = Velocity * DeltaTime;
+    const FVector OriginLoc = UpdatedComponent->GetComponentLocation();
+
+    // Walls: sweep the body sphere sideways only
+    if (!Move.IsNearlyZero() && WaterProbe.IsValid() && bSweepProbe)
+    {
+        FHitResult Hit;
+        Move = ResolveProbeMove(Start, Move, Hit);
+        Move.Z = 0.f;
+        if (Hit.bBlockingHit && FVector::DotProduct(Velocity, Hit.Normal) < 0.f)
+        {
+            Velocity = FVector::VectorPlaneProject(Velocity, Hit.Normal);
+            Velocity.Z = 0.f;
+        }
+    }
+
+    // Floor at the new spot: too high a step blocks the move, too steep or too deep stops walking
+    float GroundZ = OriginLoc.Z;
+    const FVector NewProbe = Start + Move;
+    if (!FindGround(NewProbe, OriginLoc.Z + MaxStepUp + 20.f, OriginLoc.Z - MaxStepUp * 2.f, GroundZ) || !CanStandOn(GroundZ))
+    {
+        // Edge of a drop or of deep water: keep walking only if we did not move
+        if (!FindGround(Start, OriginLoc.Z + MaxStepUp + 20.f, OriginLoc.Z - MaxStepUp * 2.f, GroundZ) || !CanStandOn(GroundZ))
+        {
+            bWalking = false;
+            UpdateComponentVelocity();
+            return;
+        }
+        // Let the player step off: allow the move and drop out of walking next frame
+        UpdatedComponent->AddWorldOffset(Move, false);
+        bWalking = false;
+        UpdateComponentVelocity();
+        return;
+    }
+    if (GroundZ - OriginLoc.Z > MaxStepUp)
+    {
+        Move = FVector::ZeroVector;     // a ledge: don't climb it
+        Velocity = FVector::ZeroVector;
+        GroundZ = OriginLoc.Z;
+    }
+
+    const float NewZ = (GroundZ > OriginLoc.Z)
+        ? FMath::FInterpTo(OriginLoc.Z, GroundZ, DeltaTime, StepSmoothing)   // ease up steps
+        : FMath::Max(GroundZ, OriginLoc.Z - 400.f * DeltaTime - 1.f);        // follow downhill
+    Move.Z = NewZ - OriginLoc.Z;
+    UpdatedComponent->AddWorldOffset(Move, false);
+
+    bGrounded = true;
+    bIsFloating = false;
+    BobWeight = 0.f;
+    LastBobOffset = 0.f;
+    UpdateComponentVelocity();
+
+    SwimDebug::Screen(SwimDebug::MsgKey::Swim, FColor::Green,
+        FString::Printf(TEXT("Swim: WALKING | speed %.0f cm/s | floor %.0f | %.0f FPS"),
+                        Velocity.Size2D(), GroundZ, 1.f / DeltaTime));
+}
+
 void USwimMovementComponent::Jump()
 {
     if (bInWater) return;
-    if (!bGrounded && !bIsFloating) return;   // only jump from the ground or the surface
+    if (!bGrounded && !bIsFloating && !bWalking) return;   // only jump from the ground or the surface
     Velocity.Z = JumpVelocity;
+    bWalking = false;
     bGrounded = false;
     bIsFloating = false;
 }
@@ -201,6 +303,42 @@ void USwimMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType,
     GraceRemaining = FMath::Max(GraceRemaining - DeltaTime, 0.f);
     SurfaceDiveCharge = FMath::Max(SurfaceDiveCharge - DiveChargeDecay * DeltaTime, 0.f);
     UpdateWaterState(Start, Input);
+
+    // ---- Standing / walking on land ----
+    if (bEnableWalking && !bInWater && !bPulseActive)
+    {
+        const float OriginZ = UpdatedComponent->GetComponentLocation().Z;
+        float GroundZ = 0.f;
+        const float Top = OriginZ + (bWalking ? MaxStepUp + 20.f : ProbeHeightCm);
+        // A long frame (level-load hitch) can drop the body further than the 60 cm window: widen it by the fall distance
+        const float FallDist = FMath::Max(-Velocity.Z, 0.f) * DeltaTime;
+        const float Bottom = OriginZ - (bWalking ? MaxStepUp * 2.f : 60.f + FallDist);
+        const bool bGround = FindGround(Start, Top, Bottom, GroundZ) && CanStandOn(GroundZ);
+
+        if (bWalking && !bGround)
+        {
+            bWalking = false;                       // walked off a drop or into deep water
+        }
+        else if (!bWalking && bGround && Velocity.Z <= 0.f && OriginZ <= GroundZ + 5.f + (bHeadCollision ? HeadRadius : 0.f) + FallDist)   // head push-back can hold us a head-radius above the floor when the camera is low
+        {
+            bWalking = true;                        // landed, or waded/climbed out of the water
+            bGrounded = true;
+            bIsFloating = false;
+            Velocity.Z = 0.f;
+            ExitDampRemaining = 0.f;
+        }
+
+        if (bWalking)
+        {
+            TickWalking(Start, Input, DeltaTime);
+            ResolveHead(DeltaTime);
+            return;
+        }
+    }
+    else
+    {
+        bWalking = false;
+    }
 
     if (bMeasuringGlide && (!bInWater || !Input.IsNearlyZero()))
     {
@@ -349,10 +487,80 @@ void USwimMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType,
         if (GEngine) GEngine->AddOnScreenDebugMessage(SwimDebug::MsgKey::Pulse, 20.f, FColor::Green, Msg);
     }
 
+    ResolveHead(DeltaTime);
+
     SwimDebug::Screen(SwimDebug::MsgKey::Swim, bInWater ? FColor::Cyan : FColor::Yellow,
         FString::Printf(TEXT("Swim: %s | speed %.0f cm/s | drag k=%.2f | %.0f FPS"),
                         bInWater ? TEXT("IN WATER") : (bIsFloating ? TEXT("FLOATING") : TEXT("AIR")),
                         Velocity.Size(), CurrentDrag, 1.f / DeltaTime));
+}
+
+// Head collision: sweep a small sphere from the body (always outside geometry, it is swept every move) to the headset.
+// A hit means the head is in or behind a surface, so the whole pawn is pushed back along that line until the head
+// sits at the contact. Whatever can't be resolved (walking keeps its height, or the body is blocked) fades the view.
+void USwimMovementComponent::ResolveHead(float DeltaTime)
+{
+    float TargetFade = 0.f;
+    const USceneComponent* Head = WaterProbe.Get();
+    UWorld* World = GetWorld();
+
+    if (bHeadCollision && Head && World && UpdatedComponent && PawnOwner)
+    {
+        FCollisionQueryParams Params(SCENE_QUERY_STAT(SwimHead), false, PawnOwner);
+        TArray<AActor*> Attached;
+        PawnOwner->GetAttachedActors(Attached, true, true);   // the held photo camera etc.
+        Params.AddIgnoredActors(Attached);
+
+        const FVector Body = GetProbeLocation();
+        const FVector HeadLoc = Head->GetComponentLocation();
+        FHitResult Hit;
+        if (!HeadLoc.Equals(Body, 0.5f) &&
+            World->SweepSingleByChannel(Hit, Body, HeadLoc, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(HeadRadius), Params) &&
+            !Hit.bStartPenetrating)
+        {
+            const FVector Safe = Hit.Location + Hit.Normal * 0.5f;   // sphere centre at contact, a hair out
+            const FVector Wanted = Safe - HeadLoc;
+            FVector Push = Wanted;
+            if (bWalking) Push.Z = 0.f;                               // the floor snap owns our height while walking
+
+            FVector Applied = FVector::ZeroVector;
+            if (!Push.IsNearlyZero())
+            {
+                FHitResult BodyHit;
+                Applied = (bSweepProbe) ? ResolveProbeMove(Body, Push, BodyHit) : Push;
+                UpdatedComponent->AddWorldOffset(Applied, false);
+                if (FVector::DotProduct(Velocity, Hit.Normal) < 0.f)
+                {
+                    Velocity = FVector::VectorPlaneProject(Velocity, Hit.Normal);   // stop pushing into it
+                }
+            }
+
+            const float Remaining = (Wanted - Applied).Size();
+            if (HeadFadeDepth > 0.f && Remaining > 1.f)
+            {
+                TargetFade = FMath::Clamp(Remaining / HeadFadeDepth, 0.f, 1.f);
+            }
+        }
+    }
+
+    HeadFade = FMath::FInterpTo(HeadFade, TargetFade, DeltaTime, HeadFadeSpeed);
+    if (HeadFade < 0.01f && TargetFade == 0.f) HeadFade = 0.f;
+
+    // Drive the camera fade only while we need it, so we never fight DiveTravel's level fade
+    const APlayerController* PC = Cast<APlayerController>(PawnOwner ? PawnOwner->GetController() : nullptr);
+    if (PC && PC->PlayerCameraManager)
+    {
+        if (HeadFade > 0.f)
+        {
+            PC->PlayerCameraManager->SetManualCameraFade(HeadFade, FLinearColor::Black, false);
+            bHeadFadeActive = true;
+        }
+        else if (bHeadFadeActive)
+        {
+            PC->PlayerCameraManager->StopCameraFade();
+            bHeadFadeActive = false;
+        }
+    }
 }
 
 void USwimMovementComponent::AddStrokeImpulse(const FVector& DeltaVelocity)
@@ -363,8 +571,8 @@ void USwimMovementComponent::AddStrokeImpulse(const FVector& DeltaVelocity)
         return;
     }
 
-    // Airborne, or outside every zone: strokes do nothing
-    if (!bIsFloating) return;
+    // Airborne, walking, or outside every zone: strokes do nothing
+    if (!bIsFloating || bWalking) return;
 
     // At the surface: paddle sideways only, because the surface holds you up
     FVector Flat(Velocity.X + DeltaVelocity.X, Velocity.Y + DeltaVelocity.Y, 0.f);
