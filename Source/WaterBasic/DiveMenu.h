@@ -11,7 +11,7 @@ class UHandTouchPad;
 
 // The in-game menu, opened with the left controller's menu button (AVRSwimPawn::ToggleMenu).
 // A panel that appears in front of the visitor, made for kids: big colour-coded buttons you point at and press with the trigger.
-// Pages: Main, Upgrades (four branch tabs), My Gear, Journal, Settings (Easy / Standard swimming), Dev tools (testing builds).
+// Pages: Main, Upgrades (six branch tabs, short tab names), My Gear, Journal, Settings (Easy / Standard swimming), Dev tools (testing builds).
 // Upgrade boxes are green when you can buy them, grey when you cannot, gold when maxed. Every sub page has the same Back button, top right.
 // It faces +X (back toward the visitor) and is attached to the pawn, so it swims along with you.
 UCLASS()

@@ -89,7 +89,7 @@ namespace
               { EUpgrade::Fins, 1, 0 }, { EUpgrade::Suit, 2, 2 } },
             // Rebreather
             { TEXT("rebreather"), EUpgradeBranch::Breath, TEXT("Quiet Rig"), TEXT("Less noise, so shy fish come closer."), BreathCyan,
-              { 450, 900 }, { TEXT("Rebreather"), TEXT("Pro") }, { TEXT("Rebreather"), TEXT("Rebreather Pro") },
+              { 450, 900 }, { TEXT("Quiet"), TEXT("Pro") }, { TEXT("Rebreather"), TEXT("Rebreather Pro") },
               { TEXT("More air, and fish are less skittish"), TEXT("Much more air, and fish stay calmer") },
               { EUpgrade::Breath, 3, 0 }, NoReq },
             // Compass
@@ -545,14 +545,15 @@ FUpgradeBranchInfo UProgressionSubsystem::GetBranchInfo(EUpgradeBranch Branch) c
         Info.Description = FText::FromString(TEXT("Find shy fish and learn their names."));
         Info.Color = ExplorerPurple; break;
     case EUpgradeBranch::Gear:
-        Info.Id = FName(TEXT("gear"));      Info.Name = FText::FromString(TEXT("Gear and Lights"));
+        Info.Id = FName(TEXT("gear"));      Info.Name = FText::FromString(TEXT("Gear and Lights"));  Info.ShortName = FText::FromString(TEXT("Gear"));
         Info.Description = FText::FromString(TEXT("Scooters, lights and dive tools."));
         Info.Color = GearOrange; break;
     default:
-        Info.Id = FName(TEXT("collector")); Info.Name = FText::FromString(TEXT("Collector's Journal"));
+        Info.Id = FName(TEXT("collector")); Info.Name = FText::FromString(TEXT("Collector's Journal"));  Info.ShortName = FText::FromString(TEXT("Collection"));
         Info.Description = FText::FromString(TEXT("Find fish, take photos and finish missions to earn rewards."));
         Info.Color = CollectorPink; break;
     }
+    if (Info.ShortName.IsEmpty()) Info.ShortName = Info.Name;
     if (Branch == EUpgradeBranch::Collector)
     {
         Info.NumUpgrades = 0;
@@ -743,6 +744,18 @@ int32 UProgressionSubsystem::MilestoneValue(int32 Metric) const
     }
 }
 
+int32 UProgressionSubsystem::MilestoneTarget(int32 Metric, int32 BaseTarget) const
+{
+    // Fish goals assume a 25-species reef (2/5/10/15/25). With fewer species they scale down (9 species: 1/2/4/6/9), so the
+    // last one is always "find every fish" and none is out of reach.
+    constexpr int32 DesignSpecies = 25;
+    if (Metric != 0) return BaseTarget;
+    UPhotoJournalSubsystem* J = UPhotoJournalSubsystem::Get(this);
+    const int32 Species = J ? J->GetSpeciesTotal() : 0;
+    if (Species <= 0 || Species >= DesignSpecies) return BaseTarget;
+    return FMath::Clamp(FMath::DivideAndRoundUp(BaseTarget * Species, DesignSpecies), 1, Species);
+}
+
 FCollectorMilestoneInfo UProgressionSubsystem::GetMilestoneInfo(int32 Index) const
 {
     FCollectorMilestoneInfo Info;
@@ -752,13 +765,13 @@ FCollectorMilestoneInfo UProgressionSubsystem::GetMilestoneInfo(int32 Index) con
     Info.Id = FName(M.Id);
     Info.Name = FText::FromString(FString(M.Name));
     Info.Metric = M.Metric;
-    Info.Target = M.Target;
+    Info.Target = MilestoneTarget(M.Metric, M.Target);
     Info.RewardPoints = M.Reward;
     Info.bClaimed = ClaimedMilestones.Contains(Info.Id);
-    Info.Current = FMath::Min(MilestoneValue(M.Metric), M.Target);
-    if (M.Metric == 0)      Info.Description = FText::FromString(FString::Printf(TEXT("Find %d different fish"), M.Target));
-    else if (M.Metric == 1) Info.Description = FText::FromString(FString::Printf(TEXT("Take %d photos"), M.Target));
-    else                    Info.Description = FText::FromString(FString::Printf(TEXT("Finish %d Photo Safari missions"), M.Target));
+    Info.Current = FMath::Min(MilestoneValue(M.Metric), Info.Target);
+    if (M.Metric == 0)      Info.Description = FText::FromString(FString::Printf(TEXT("Find %d different fish"), Info.Target));
+    else if (M.Metric == 1) Info.Description = FText::FromString(FString::Printf(TEXT("Take %d photos"), Info.Target));
+    else                    Info.Description = FText::FromString(FString::Printf(TEXT("Finish %d Photo Safari missions"), Info.Target));
     return Info;
 }
 
@@ -771,7 +784,7 @@ int32 UProgressionSubsystem::ClaimReadyMilestones(TArray<FString>* OutNames)
     for (const FMilestoneDef& M : Milestones())
     {
         const FName Id(M.Id);
-        if (ClaimedMilestones.Contains(Id) || MilestoneValue(M.Metric) < M.Target) continue;
+        if (ClaimedMilestones.Contains(Id) || MilestoneValue(M.Metric) < MilestoneTarget(M.Metric, M.Target)) continue;
         ClaimedMilestones.Add(Id);
         J->AddBonus(M.Reward, FString::Printf(TEXT("Milestone: %s"), M.Name));
         Paid += M.Reward;

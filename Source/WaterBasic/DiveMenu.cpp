@@ -390,7 +390,10 @@ void ADiveMenu::BuildTreePage()
     const bool bCollector = (Branch == EUpgradeBranch::Collector);
 
     constexpr float TreeW = 128.f;
-    constexpr float TabH = 11.f, TabW = 20.f, TabPitch = 21.f;
+    // Six tabs share the panel's inner width (1 cm gaps), so the last one never pokes past the right edge
+    constexpr float TabH = 11.f, TabGap = 1.f;
+    constexpr float TabPitch = (TreeW - 2.f * Margin + TabGap) / NumTabs;
+    constexpr float TabW = TabPitch - TabGap;
     constexpr float RowH = 18.f, RowGap = 2.f;
     constexpr int32 RowsPerPage = 3;
     constexpr float BodyH = 64.f, PagerH = 8.f;
@@ -421,7 +424,7 @@ void ADiveMenu::BuildTreePage()
         const float TabY = YFrom(TreeW, Margin + TabW * 0.5f + t * TabPitch);
         const FLinearColor TabBase(TabInfo.Color.R * 0.2f, TabInfo.Color.G * 0.2f, TabInfo.Color.B * 0.2f);
         const FLinearColor TabFill(TabInfo.Color.R * 0.42f, TabInfo.Color.G * 0.42f, TabInfo.Color.B * 0.42f);
-        AddButton(MenuTabBase + t, FVector(3.f, TabY, TabZ), TabW, TabH, TabInfo.Name.ToString(), 3.0f, ResumeHoldSeconds,
+        AddButton(MenuTabBase + t, FVector(3.f, TabY, TabZ), TabW, TabH, TabInfo.ShortName.ToString(), 3.0f, ResumeHoldSeconds,
                   bSel ? TabFill : TabBase, TabFill, TabInfo.Color, 1.f);
         if (bSel) DiveUI::MakeBox(this, Root, CubeMesh, ColorMaterial, FVector(0.4f, TabY, TabZ - TabH * 0.5f - 0.8f), FVector(0.6f, TabW, 1.2f), TabInfo.Color);
     }
@@ -484,16 +487,18 @@ void ADiveMenu::BuildTreePage()
         {
             const float NodeY = YFrom(TreeW, NodesFrom + t * NodePitch);
             const FString NodeLabel = UProgressionSubsystem::GetLevelLabel(U, t).ToString();
+            // Shrink a long label so it stays inside its block (rendered glyphs are about 0.45 x size wide)
+            const float NodeLabelSize = FMath::Min(2.8f, (NodeW - 1.5f) / (0.45f * FMath::Max(1, NodeLabel.Len())));
             if (t < Info.Tier)
             {
                 // Owned: lit in the tier colour (yellow, blue, purple)
                 DiveUI::MakeBox(this, Root, CubeMesh, ColorMaterial, FVector(1.5f, NodeY, NodeZ), FVector(3.f, NodeW, NodeH), UProgressionSubsystem::GetTierColor(U, t + 1) * 0.8f);
-                DiveUI::MakeText(this, Root, NodeLabel, FVector(3.5f, NodeY, NodeZ + 1.5f), 2.8f, FColor::White);
+                DiveUI::MakeText(this, Root, NodeLabel, FVector(3.5f, NodeY, NodeZ + 1.5f), NodeLabelSize, FColor::White);
             }
             else if (t == Info.Tier && Info.bCanBuy)
             {
                 UHandTouchPad* Pad = DiveUI::MakeButton(this, Root, CubeMesh, ColorMaterial, FVector(3.f, NodeY, NodeZ), NodeW, NodeH, NodeLabel,
-                                                        TEXT("Buying"), 2.8f, 0.8f, BuyBase, BuyFill);
+                                                        TEXT("Buying"), NodeLabelSize, 0.8f, BuyBase, BuyFill);
                 Pad->PadIndex = MenuBuyBase + static_cast<int32>(U);
                 Pad->Extent.Y = NodeW * 0.5f + 0.8f;
                 Pad->Extent.Z = NodeH * 0.5f + 1.5f;
@@ -504,7 +509,7 @@ void ADiveMenu::BuildTreePage()
             else
             {
                 DiveUI::MakeBox(this, Root, CubeMesh, ColorMaterial, FVector(1.5f, NodeY, NodeZ), FVector(3.f, NodeW, NodeH), DisabledBase);
-                DiveUI::MakeText(this, Root, NodeLabel, FVector(3.5f, NodeY, NodeZ + 1.5f), 2.8f, Grey);
+                DiveUI::MakeText(this, Root, NodeLabel, FVector(3.5f, NodeY, NodeZ + 1.5f), NodeLabelSize, Grey);
             }
         }
 
@@ -515,8 +520,8 @@ void ADiveMenu::BuildTreePage()
         if (Info.bMaxed)                 { Status = TEXT("All done"); StatusColor = Amber; }
         else
         {
-            Effect = DiveUI::Wrap(Info.NextEffect.ToString(), 32);
-            if (Info.bLocked)            { Status = DiveUI::Wrap(PlainLock(Info.LockReason), 32); StatusColor = Coral; }
+            Effect = DiveUI::Wrap(Info.NextEffect.ToString(), 44);
+            if (Info.bLocked)            { Status = DiveUI::Wrap(PlainLock(Info.LockReason), 40); StatusColor = Coral; }
             else if (Info.bCanBuy)       { Status = FString::Printf(TEXT("Buy: %s points"), *WithCommas(Info.NextCost)); StatusColor = Green; }
             else                         { Status = FString::Printf(TEXT("Need %s more points"), *WithCommas(FMath::Max(1, Info.NextCost - Progress->GetBalance()))); StatusColor = Soft; }
         }

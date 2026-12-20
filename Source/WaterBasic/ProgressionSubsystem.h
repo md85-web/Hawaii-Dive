@@ -50,6 +50,8 @@ struct FUpgradeBranchInfo
 
     UPROPERTY(BlueprintReadOnly, Category = "Progression") FName Id;
     UPROPERTY(BlueprintReadOnly, Category = "Progression") FText Name;
+    // A shorter name that fits a menu tab (same as Name when Name is already short)
+    UPROPERTY(BlueprintReadOnly, Category = "Progression") FText ShortName;
     UPROPERTY(BlueprintReadOnly, Category = "Progression") FText Description;
     UPROPERTY(BlueprintReadOnly, Category = "Progression") FLinearColor Color = FLinearColor::White;
     // Bought upgrades in this branch (0 for Collector)
@@ -509,6 +511,8 @@ private:
 
     int32 ComputeVisitBonus(int32 Today, int32& OutStreak) const;
     int32 MilestoneValue(int32 Metric) const;
+    // A milestone's goal. Fish goals are written for a 25-species reef and shrink to fit a smaller field guide, so every one can be earned.
+    int32 MilestoneTarget(int32 Metric, int32 BaseTarget) const;
 
     static const FString SlotName;
 };
