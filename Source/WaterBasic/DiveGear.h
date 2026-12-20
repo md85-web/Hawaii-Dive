@@ -9,6 +9,7 @@
 class UStaticMeshComponent;
 class ASupplyShop;
 class UPointLightComponent;
+class USpotLightComponent;
 class UMaterialParameterCollection;
 class UProgressionSubsystem;
 class UMaterialInterface;
@@ -88,8 +89,15 @@ public:
     // 0 = stock light, 1 = dive light upgrade, 2 = spotlight (replaces the light): model and colour follow
     void SetTier(int32 InTier);
     int32 GetTier() const { return Tier; }
+    // A real spotlight for everything that is lit by the engine (hands, camera, fish, reef, landscape).
+    // The cave rock and decor are unlit and light themselves from MPC_CaveLight with the same numbers.
+    // Power 0..1 (0 = off), Range in cm, cone as the cosines the cave shader uses (Lo = edge, Hi = full beam).
+    void UpdateBeam(float Power, float Range, float ConeLo, float ConeHi);
 
 private:
+    UPROPERTY(VisibleAnywhere)
+    TObjectPtr<USpotLightComponent> Beam;
+
     bool bOn = true;
     int32 Tier = -1;
 };

@@ -94,4 +94,11 @@ Commit before large asset edits so they can be rolled back. Save assets in the e
 - The v5 generator script itself is not on disk. Its grid was too small in places, so a few rooms were clipped flat
   (open walls into the void). `caps/caps.py` finds those planar holes and seals them with rock domes →
   `SM_Cave_caps` (actor `SM_Cave_caps`, folder Cave/Rock). If `update_v5.py` is rerun, re-place `SM_Cave_caps` afterwards.
+  `caps/survey.py` ray-tests the whole cave for see-through spots; `caps/fix2.py` seals what it finds → `SM_Cave_caps2`
+  (smaller edge gaps -124..-812 m). Both cap actors must keep max draw distance 0: they span hundreds of metres and the
+  cull distance is measured to the mesh centre, so the 160 m cull used on other chunks would hide them.
+- Quest shading: cave/tool/underwater materials use full float precision (world Z here is beyond half-float range, which
+  renders black on device). Any material used on instanced meshes needs `bUsedWithInstancedStaticMeshes` or the cooked
+  build shows the default checker. The torch also drives one unshadowed movable spotlight (`ADiveFlashlight::Beam`) for
+  engine-lit meshes; keep it unshadowed and keep it the only dynamic light in the cave.
 - All cave meshes use the unlit `M_CaveRock` (vertex colour = AO, alpha = daylight) and spawn at the mouth (28600, 34600, 0).

@@ -6,6 +6,7 @@
 #include "SupplyItems.h"
 #include "SupplyShop.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "TimerManager.h"
@@ -159,6 +160,13 @@ ADiveFlashlight::ADiveFlashlight()
     const TCHAR* Cyl = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
     TierParts.Add(AddPart(TEXT("Body"), Cyl, FVector(0.f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.035f, 0.035f, 0.14f)));
     TierParts.Add(AddPart(TEXT("Head"), Cyl, FVector(8.5f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.06f, 0.06f, 0.04f)));
+    Beam = CreateDefaultSubobject<USpotLightComponent>(TEXT("Beam"));
+    Beam->SetupAttachment(GetRootComponent());
+    Beam->SetRelativeLocation(FVector(10.f, 0.f, 0.f));   // from the lens, not the handle
+    Beam->SetMobility(EComponentMobility::Movable);
+    Beam->SetCastShadows(false);              // one unshadowed movable light: cheap on Quest
+    Beam->SetLightColor(FLinearColor(1.f, 0.95f, 0.85f));
+    Beam->SetIntensity(0.f);
 }
 
 void ADiveFlashlight::SetTier(int32 InTier)
@@ -172,6 +180,23 @@ void ADiveFlashlight::SetTier(int32 InTier)
         ShowPrimitives(true);
         SetTierColor(Col);
     }
+}
+
+void ADiveFlashlight::UpdateBeam(float Power, float Range, float ConeLo, float ConeHi)
+{
+    if (!Beam) return;
+    const bool bLit = bOn && Power > 0.f;
+    Beam->SetVisibility(bLit);
+    if (!bLit) return;
+    // cosines -> half angles in degrees; the dev full-bright mode passes negative cosines, so clamp to a wide cone
+    const float Outer = FMath::Clamp(FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(ConeLo, -1.f, 1.f))), 10.f, 80.f);
+    const float Inner = FMath::Clamp(FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(ConeHi, -1.f, 1.f))), 2.f, Outer - 1.f);
+    Beam->SetOuterConeAngle(Outer);
+    Beam->SetInnerConeAngle(Inner);
+    Beam->SetAttenuationRadius(FMath::Min(Range, 20000.f));
+    // longer reach needs more light to arrive with the same punch (the wide spotlight spreads it out again)
+    const float Reach = FMath::Clamp(Range / 2500.f, 1.f, 6.f);
+    Beam->SetIntensity(6000.f * Power * Reach * Reach);
 }
 
 void ADiveScooter::SetLook(int32 Level, int32 MaxLevel)
@@ -997,6 +1022,7 @@ void UDiveGearComponent::UpdateCaveLight()
     Num(TEXT("TorchRange"), Range);
     Num(TEXT("TorchConeLo"), ConeLo);
     Num(TEXT("TorchConeHi"), ConeHi);
+    if (Torch) Torch->UpdateBeam(TorchPower, Range, ConeLo, ConeHi);
 
     float FlarePower = 0.f;
     for (TActorIterator<AFlareShot> It(GetWorld()); It; ++It)
