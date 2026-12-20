@@ -96,6 +96,9 @@ private:
     void HandleDiveEnded(const FDiveSummary& Summary);
 
     UFUNCTION()
+    void HandleGoalsChanged();
+
+    UFUNCTION()
     void HandleDiveStateChanged(EDiveState NewState);
 
     UFUNCTION()

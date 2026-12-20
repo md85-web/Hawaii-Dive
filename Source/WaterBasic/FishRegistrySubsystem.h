@@ -33,6 +33,11 @@ public:
     UFUNCTION(BlueprintPure, Category = "Fish")
     FVector GetPlayerViewLocation() const { return PlayerViewLocation; }
 
+    // A hostile fish that is warning or charging calls this every tick; the wrist display shows it while it is recent
+    void ReportThreat(const FString& FishName);
+    bool HasRecentThreat(float WithinSeconds = 0.6f) const;
+    FString GetThreatName() const { return ThreatName; }
+
     UFUNCTION(BlueprintPure, Category = "Fish")
     FVector GetPlayerViewVelocity() const { return PlayerViewVelocity; }
 
@@ -46,6 +51,9 @@ public:
     // Every live fish using this species asset. Out is cleared first.
     UFUNCTION(BlueprintCallable, Category = "Fish")
     void GetFishBySpecies(const UFishSpeciesData* Species, TArray<AFishBase*>& OutFish) const;
+
+    // Every live fish. Out is cleared first.
+    void GetAllFish(TArray<AFishBase*>& OutFish) const;
 
     // Live fish only (stale entries are not counted)
     UFUNCTION(BlueprintPure, Category = "Fish")
@@ -61,4 +69,8 @@ private:
     bool bHasPlayerView = false;
     FVector PlayerViewLocation = FVector::ZeroVector;
     FVector PlayerViewVelocity = FVector::ZeroVector;
+
+private:
+    double ThreatTime = -1000.0;
+    FString ThreatName;
 };

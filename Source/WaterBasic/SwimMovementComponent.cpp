@@ -1,6 +1,13 @@
 #include "SwimMovementComponent.h"
+#include "WaterAtmosphereSubsystem.h"
+#include "ProgressionSubsystem.h"
+#include "DiveGear.h"
+#include "InputCoreTypes.h"
 #include "SwimDebug.h"
+#include "SwimSettings.h"
 #include "ZoneSubsystem.h"
+#include "ZoneActor.h"
+#include "Components/BoxComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
@@ -23,12 +30,128 @@ FVector USwimMovementComponent::GetProbeLocation() const
     const FVector OriginLoc = UpdatedComponent->GetComponentLocation();
     if (const USceneComponent* Probe = WaterProbe.Get())
     {
-        // Follow the head sideways, but hold a fixed height above the tracking origin
-        FVector P = Probe->GetComponentLocation();
-        P.Z = OriginLoc.Z + ProbeHeightCm;
-        return P;
+        // Follow the head sideways, but hold a fixed height above the tracking origin. Measured in the body's own
+        // frame, so when you tip over to dive the body trails behind the head instead of hanging under it.
+        const FVector Head = Probe->GetComponentLocation();
+        const float HeadHeight = UpdatedComponent->GetComponentTransform().InverseTransformPositionNoScale(Head).Z;
+        return Head + UpdatedComponent->GetComponentQuat().RotateVector(FVector(0.f, 0.f, ProbeHeightCm - HeadHeight));
     }
     return OriginLoc;
+}
+
+float USwimMovementComponent::GetBodyTilt() const
+{
+    if (!UpdatedComponent) return 0.f;
+    return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(UpdatedComponent->GetUpVector().Z, -1.f, 1.f)));
+}
+
+bool USwimMovementComponent::IsHeadUnderSurface() const
+{
+    const USceneComponent* Head = WaterProbe.Get();
+    return bHasZone && Head && Head->GetComponentLocation().Z < CachedSurfaceZ;
+}
+
+void USwimMovementComponent::GetHeadAxes(FVector& F, FVector& R, FVector& U) const
+{
+    // The BODY's axes, never the head's: looking around must not change what the stick or the strokes turn
+    const FQuat Q = UpdatedComponent ? UpdatedComponent->GetComponentQuat() : FQuat::Identity;
+    F = Q.GetForwardVector(); R = Q.GetRightVector(); U = Q.GetUpVector();
+}
+
+void USwimMovementComponent::AddTwistImpulse(const FVector& Lever, const FVector& DeltaVelocity)
+{
+    if (!bInWater) return;
+    const USwimSettings* S = USwimSettings::Get();
+    if (!S->UseStrokeTwist()) return;
+    // Torque of the push about the body: L x dV, split along the diver's own axes
+    const FVector Torque = FVector::CrossProduct(Lever, DeltaVelocity);
+    FVector F, R, U;
+    GetHeadAxes(F, R, U);
+    YawRate = FMath::Clamp(YawRate + FVector::DotProduct(Torque, U) * TwistGain, -YawSpeed * 1.5f, YawSpeed * 1.5f);
+    PitchRate = FMath::Clamp(PitchRate + FVector::DotProduct(Torque, R) * TwistGain * 0.5f, -PitchSpeed * 1.5f, PitchSpeed * 1.5f); // + = nose down
+}
+
+// Turns the body about the headset, so what you see pivots around your eyes and they don't move
+void USwimMovementComponent::RotateAboutHead(const FQuat& Turn)
+{
+    const USceneComponent* Head = WaterProbe.Get();
+    if (!Head || !UpdatedComponent) return;
+    const FVector OldBody = GetProbeLocation();
+    const FVector Pivot = Head->GetComponentLocation();
+    const FVector NewOrigin = Pivot + Turn.RotateVector(UpdatedComponent->GetComponentLocation() - Pivot);
+    UpdatedComponent->SetWorldLocationAndRotation(NewOrigin, Turn * UpdatedComponent->GetComponentQuat());
+
+    // The body swung round with it: if that would put it in rock, push the whole diver clear
+    const FVector Swing = GetProbeLocation() - OldBody;
+    if (bSweepProbe && !Swing.IsNearlyZero(0.01f))
+    {
+        FHitResult Hit;
+        const FVector Allowed = ResolveProbeMove(OldBody, Swing, Hit);
+        UpdatedComponent->AddWorldOffset(Allowed - Swing, false);
+    }
+}
+
+void USwimMovementComponent::UpdateBodyRotation(float DeltaTime)
+{
+    if (!UpdatedComponent || !WaterProbe.IsValid()) return;
+    const USwimSettings* S = USwimSettings::Get();
+    const bool bSwimming = bInWater || (bIsFloating && !bWalking);
+    const bool bAdv = S->bAdvancedSwimming;
+    const bool bDrift = S->UseDrift();
+    const float Blend = 1.f - FMath::Exp(-TurnResponse * DeltaTime);
+    const float YawIn = S->UseStickYaw() ? TurnYawInput : 0.f;
+    const float PitchIn = S->UseStickPitch() ? TurnPitchInput : 0.f;
+
+    // Rates follow the stick; with drift on they coast down slowly once it is released
+    auto Follow = [&](float& Rate, float Target, float Input)
+    {
+        if (!bSwimming) { Rate = FMath::Lerp(Rate, 0.f, Blend); if (FMath::Abs(Rate) < 0.5f) Rate = 0.f; return; }
+        if (FMath::Abs(Input) > 0.f) Rate = FMath::Lerp(Rate, Target, Blend);
+        else if (bDrift) { Rate *= FMath::Exp(-AngularDrag * DeltaTime); if (FMath::Abs(Rate) < 0.3f) Rate = 0.f; }
+        else             { Rate = FMath::Lerp(Rate, 0.f, Blend); if (FMath::Abs(Rate) < 0.5f) Rate = 0.f; }
+    };
+    Follow(YawRate, YawIn * YawSpeed, YawIn);
+    Follow(PitchRate, PitchIn * PitchSpeed, PitchIn);
+    RollRate = 0.f;     // no roll: the horizon is always kept level
+
+    FVector F, R, U;
+    if (bSwimming && bAdv)
+    {
+        // Free flight: turn about the diver's OWN axes, so facing straight down the right stick still turns you like a
+        // diver on the spot, tipping goes forward/back of where you face, and roll leans you about your facing
+        if (YawRate != 0.f)
+        {
+            GetHeadAxes(F, R, U);
+            RotateAboutHead(FQuat(U, FMath::DegreesToRadians(YawRate * DeltaTime)));
+        }
+        if (PitchRate != 0.f)
+        {
+            GetHeadAxes(F, R, U);
+            const float Pitch = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(-F.Z, -1.f, 1.f)));   // + = facing down
+            const float Next = FMath::Clamp(Pitch + PitchRate * DeltaTime, -MaxPitch, MaxPitch);
+            const float Step = Next - Pitch;
+            if (FMath::Abs(Step) > 0.001f) RotateAboutHead(FQuat(R, FMath::DegreesToRadians(Step)));
+            else PitchRate = 0.f;                                  // hit straight up or down
+        }
+        GetHeadAxes(F, R, U);
+        const float Roll = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(R.Z, -1.f, 1.f)));          // + = right side up
+        // Roll is removed outright: whatever tilt yaw and pitch leave in the horizon is taken out the same frame
+        if (FMath::Abs(Roll) > 0.01f) RotateAboutHead(FQuat(F, FMath::DegreesToRadians(-Roll)));
+        return;
+    }
+
+    // Basic mode, or on land / treading water: turn on the spot about the vertical and stand back up
+    if (YawRate != 0.f) RotateAboutHead(FQuat(FVector::UpVector, FMath::DegreesToRadians(YawRate * DeltaTime)));
+    if ((!bInWater && PitchIn == 0.f) || !bAdv)
+    {
+        const float Tilt = GetBodyTilt();
+        if (Tilt > 0.05f)
+        {
+            FVector Axis = FVector::CrossProduct(UpdatedComponent->GetUpVector(), FVector::UpVector);
+            if (!Axis.Normalize()) Axis = UpdatedComponent->GetRightVector();
+            RotateAboutHead(FQuat(Axis, FMath::DegreesToRadians(FMath::Min(Tilt, UprightSpeed * DeltaTime))));
+        }
+    }
 }
 
 void USwimMovementComponent::SetInWater(bool bNew, bool bDeliberateDive)
@@ -44,7 +167,7 @@ void USwimMovementComponent::SetInWater(bool bNew, bool bDeliberateDive)
         if (bDeliberateDive)
         {
             Velocity.Z -= DiveImpulse;
-            Velocity = Velocity.GetClampedToMaxSize(MaxSwimSpeed);
+            Velocity = Velocity.GetClampedToMaxSize(MaxSwimSpeed * SpeedMultiplier);
         }
         OnEnteredWater.Broadcast();
     }
@@ -53,6 +176,34 @@ void USwimMovementComponent::SetInWater(bool bNew, bool bDeliberateDive)
         ExitDampRemaining = ExitDampTime; // swim momentum fades out smoothly in TickComponent
         OnExitedWater.Broadcast();
     }
+}
+
+void USwimMovementComponent::KeepInsideZone(const FVector& Probe)
+{
+    UWorld* World = GetWorld();
+    if (!World || !PawnOwner) return;
+
+    // Remember the zone we are in; if we are outside every zone (just clamped out, or spawned in one), keep the last one
+    if (const UZoneSubsystem* Zones = World->GetSubsystem<UZoneSubsystem>())
+    {
+        if (AZoneActor* Here = Zones->FindZoneAt(Probe, /*bIgnoreHeight=*/true)) EdgeZone = Here;
+    }
+    const AZoneActor* Zone = EdgeZone.Get();
+    if (!Zone || !Zone->Box) return;
+
+    const FVector C = Zone->Box->Bounds.Origin;
+    const FVector E = Zone->Box->Bounds.BoxExtent;
+    const float M = FMath::Min(EdgeWallMargin, FMath::Min(E.X, E.Y) * 0.4f);
+    FVector Clamped = Probe;
+    Clamped.X = FMath::Clamp(Probe.X, C.X - E.X + M, C.X + E.X - M);
+    Clamped.Y = FMath::Clamp(Probe.Y, C.Y - E.Y + M, C.Y + E.Y - M);
+    const FVector Delta = Clamped - Probe;
+    if (Delta.IsNearlyZero(0.1f)) return;
+
+    PawnOwner->AddActorWorldOffset(Delta, false, nullptr, ETeleportType::TeleportPhysics);
+    // Soak up the part of the velocity that points at the wall
+    if (!FMath::IsNearlyZero(Delta.X) && Velocity.X * Delta.X < 0.f) Velocity.X = 0.f;
+    if (!FMath::IsNearlyZero(Delta.Y) && Velocity.Y * Delta.Y < 0.f) Velocity.Y = 0.f;
 }
 
 void USwimMovementComponent::UpdateWaterState(const FVector& Location, const FVector& Input)
@@ -69,13 +220,13 @@ void USwimMovementComponent::UpdateWaterState(const FVector& Location, const FVe
     bHasZone = (Water.Zone != nullptr);
     if (!bHasZone)
     {
-        CurrentDrag = BaseWaterDrag;
+        CurrentDrag = BaseWaterDrag * DragMultiplier;
         SetInWater(false);
         return;
     }
 
     CachedSurfaceZ = Water.SurfaceZ;
-    CurrentDrag = BaseWaterDrag + ZoneDragInfluence * Water.DragCoefficient;
+    CurrentDrag = (BaseWaterDrag + ZoneDragInfluence * Water.DragCoefficient) * DragMultiplier * GlideDragScale;
     const float Depth = Water.DepthCm; // positive = below the surface
     const bool bWantsDive = Input.Z < -DiveInputThreshold;
 
@@ -91,7 +242,9 @@ void USwimMovementComponent::UpdateWaterState(const FVector& Location, const FVe
         }
 
         // Easy exit, but only after being fully under at least once since entering
-        if (bHasSubmerged && GraceRemaining <= 0.f && !bWantsDive && Depth <= -ExitHysteresis)
+        // (head-down, the body is above the head: stay swimming while the face is still under)
+        if (bHasSubmerged && GraceRemaining <= 0.f && !bWantsDive && Depth <= -ExitHysteresis
+            && !(GetBodyTilt() > 45.f && IsHeadUnderSurface()))
         {
             SetInWater(false);
         }
@@ -131,7 +284,7 @@ FVector USwimMovementComponent::IntegrateSegment(const FVector& Input, float Dt)
     {
         const float K = FMath::Max(CurrentDrag, 0.01f);
         // Terminal velocity for this input, clamped to the max swim speed
-        const FVector VTarget = (Input * (SwimAcceleration / K)).GetClampedToMaxSize(MaxSwimSpeed);
+        const FVector VTarget = (Input * (SwimAcceleration * SpeedMultiplier / K)).GetClampedToMaxSize(MaxSwimSpeed * SpeedMultiplier);
         StepExact(VTarget, K, Dt, Delta);
     }
     else
@@ -173,7 +326,8 @@ bool USwimMovementComponent::CanStandOn(float GroundZ) const
 void USwimMovementComponent::TickWalking(const FVector& Start, const FVector& Input, float DeltaTime)
 {
     // Horizontal: ease toward stick * WalkSpeed (exact, frame-rate independent)
-    const FVector Target(Input.X * WalkSpeed, Input.Y * WalkSpeed, 0.f);
+    const float Speed = WalkSpeed * (bSprinting ? SprintMultiplier : 1.f);
+    const FVector Target(Input.X * Speed, Input.Y * Speed, 0.f);
     const float Blend = 1.f - FMath::Exp(-WalkResponse * DeltaTime);
     Velocity = FVector(FMath::Lerp(Velocity.X, Target.X, Blend), FMath::Lerp(Velocity.Y, Target.Y, Blend), 0.f);
     if (Velocity.SizeSquared() < 1.f && Input.IsNearlyZero()) Velocity = FVector::ZeroVector;
@@ -304,12 +458,47 @@ void USwimMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType,
     if (!PawnOwner || !UpdatedComponent || DeltaTime <= 0.f) return;
     if (ShouldSkipUpdate(DeltaTime)) return;
 
+    if (const UProgressionSubsystem* Progress = UProgressionSubsystem::Get(this))
+    {
+        SpeedMultiplier = Progress->GetSpeedMultiplier();
+        DragMultiplier = Progress->GetDragMultiplier();
+        StrokeMultiplier = Progress->GetStrokeMultiplier();
+    }
+
+#if !UE_BUILD_SHIPPING
+    if (bDevFly)
+    {
+        const FVector FlyIn = ConsumeInputVector().GetClampedToMaxSize(1.f);
+        Velocity = FlyIn * GetDevFlySpeed();
+        if (!FlyIn.IsNearlyZero()) UpdatedComponent->AddWorldOffset(Velocity * DeltaTime, false, nullptr, ETeleportType::TeleportPhysics);
+        return;
+    }
+#endif
+
+    UpdateBodyRotation(DeltaTime);
+
+    // Rough water: a slowly turning current pushes the diver about, and a swell lifts and drops them
+    if (UWaterAtmosphereSubsystem::SeaState > 0.05f && bInWater)
+    {
+        const float T = GetWorld()->GetTimeSeconds();
+        const FVector Push(FMath::Cos(T * 0.13f), FMath::Sin(T * 0.13f + 0.7f), 0.f);
+        const float Gust = 0.65f + 0.35f * FMath::Sin(T * 0.41f);
+        AddStrokeImpulse((Push * 85.f * Gust + FVector(0.f, 0.f, 22.f * FMath::Sin(T * 0.9f))) * UWaterAtmosphereSubsystem::SeaState * DeltaTime, /*bFromHands=*/false);
+    }
+
     // All water logic works from the probe point (the body), not from the pawn's root
-    const FVector Start = GetProbeLocation();
-    const FVector Input = ConsumeInputVector().GetClampedToMaxSize(1.f);
+    FVector Start = GetProbeLocation();
+    KeepInsideZone(Start);
+    Start = GetProbeLocation();
+    FVector Input = ConsumeInputVector().GetClampedToMaxSize(1.f);
+    UpdateScooter(DeltaTime, Input);
     GraceRemaining = FMath::Max(GraceRemaining - DeltaTime, 0.f);
     SurfaceDiveCharge = FMath::Max(SurfaceDiveCharge - DiveChargeDecay * DeltaTime, 0.f);
     UpdateWaterState(Start, Input);
+    if (!bInWater && bIsFloating && !bWalking && TurnPitchInput > 0.f && GetBodyTilt() > 45.f)
+    {
+        SetInWater(true, /*bDeliberateDive=*/true);
+    }
 
     // ---- Standing / walking on land (and wading through shallows) ----
     bWadeAvailable = false;
@@ -322,7 +511,12 @@ void USwimMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType,
         if (FindGround(Start, OriginZ + MaxStepUp + 20.f, OriginZ - WadeReachCm, WGround) && CanStandOn(WGround))
         {
             bWadeAvailable = true;
-            bWadeIntent = bWalking || !Input.IsNearlyZero();
+            bWadeIntent = (bWalking || !Input.IsNearlyZero()) && GetBodyTilt() < 10.f;
+            if (!bWadeIntent && !Input.IsNearlyZero() && TurnPitchInput == 0.f && GetBodyTilt() >= 10.f)
+            {
+                const FVector Axis = FVector::CrossProduct(UpdatedComponent->GetUpVector(), FVector::UpVector).GetSafeNormal();
+                if (!Axis.IsNearlyZero()) RotateAboutHead(FQuat(Axis, FMath::DegreesToRadians(FMath::Min(GetBodyTilt(), UprightSpeed * DeltaTime))));
+            }
         }
     }
     if (bEnableWalking && (!bInWater || bWadeIntent) && !bPulseActive)
@@ -601,11 +795,55 @@ void USwimMovementComponent::ResolveHead(float DeltaTime)
     }
 }
 
-void USwimMovementComponent::AddStrokeImpulse(const FVector& DeltaVelocity)
+void USwimMovementComponent::UpdateScooter(float DeltaTime, FVector& Input)
 {
+    const UProgressionSubsystem* Progress = UProgressionSubsystem::Get(this);
+    const float Battery = ScooterSeconds * (Progress ? Progress->GetScooterBatteryMultiplier() : 1.f);
+    const float Boost = ScooterBoost * (Progress ? Progress->GetScooterBoostMultiplier() : 1.f);
+    const float Recharge = ScooterRechargeRate * (Progress ? Progress->GetScooterRechargeMultiplier() : 1.f);
+    EffScooterSeconds = Battery;
+    if (ScooterCharge < 0.f) ScooterCharge = Battery;
+    ScooterCharge = FMath::Min(ScooterCharge, Battery);
+
+    bool bWant = false;
+    if (Progress && Progress->HasScooter() && bInWater && ScooterCharge > 0.f)
+    {
+        if (const APlayerController* PC = PawnOwner ? Cast<APlayerController>(PawnOwner->GetController()) : nullptr)
+        {
+            // Holding the scooter with its trigger down pulls you where it points (Shift on desktop: along your gaze)
+            FVector Thrust;
+            const UDiveGearComponent* Gear = PawnOwner->FindComponentByClass<UDiveGearComponent>();
+            if (Gear && Gear->GetScooterThrust(Thrust))
+            {
+                bWant = true;
+                Input = Thrust;
+            }
+            else if (PC->IsInputKeyDown(EKeys::LeftShift) && PC->PlayerCameraManager)
+            {
+                bWant = true;
+                Input = PC->PlayerCameraManager->GetCameraRotation().Vector();
+            }
+        }
+    }
+
+    bScooterActive = bWant;
+    if (bWant)
+    {
+        ScooterCharge = FMath::Max(0.f, ScooterCharge - DeltaTime);
+        SpeedMultiplier *= Boost;
+    }
+    else
+    {
+        ScooterCharge = FMath::Min(Battery, ScooterCharge + Recharge * DeltaTime);
+    }
+}
+
+void USwimMovementComponent::AddStrokeImpulse(const FVector& InDeltaVelocity, bool bFromHands)
+{
+    const FVector DeltaVelocity = bFromHands ? InDeltaVelocity * StrokeMultiplier : InDeltaVelocity;
     if (bInWater)
     {
-        Velocity = (Velocity + DeltaVelocity).GetClampedToMaxSize(MaxSwimSpeed);
+        Velocity = (Velocity + DeltaVelocity).GetClampedToMaxSize(MaxSwimSpeed * SpeedMultiplier);
         return;
     }
 
@@ -614,7 +852,7 @@ void USwimMovementComponent::AddStrokeImpulse(const FVector& DeltaVelocity)
 
     // At the surface: paddle sideways only, because the surface holds you up
     FVector Flat(Velocity.X + DeltaVelocity.X, Velocity.Y + DeltaVelocity.Y, 0.f);
-    Flat = Flat.GetClampedToMaxSize(MaxSwimSpeed);
+    Flat = Flat.GetClampedToMaxSize(MaxSwimSpeed * SpeedMultiplier);
     Velocity.X = Flat.X;
     Velocity.Y = Flat.Y;
 

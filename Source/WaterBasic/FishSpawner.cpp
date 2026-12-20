@@ -51,11 +51,7 @@ struct FFishSpawnRejects
 
 AFishSpawner::AFishSpawner()
 {
-#if UE_BUILD_SHIPPING
-    PrimaryActorTick.bCanEverTick = false;
-#else
-    PrimaryActorTick.bCanEverTick = true;     // debug box only
-#endif
+    PrimaryActorTick.bCanEverTick = true;     // proximity spawning (and the debug box)
 
     Box = CreateDefaultSubobject<UBoxComponent>(TEXT("Box"));
     SetRootComponent(Box);
@@ -69,7 +65,7 @@ AFishSpawner::AFishSpawner()
 void AFishSpawner::BeginPlay()
 {
     Super::BeginPlay();
-    if (bSpawnOnBeginPlay)
+    if (bSpawnOnBeginPlay && !bProximitySpawning)
     {
         SpawnFish();
     }
@@ -653,11 +649,129 @@ void AFishSpawner::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
 
+    if (bProximitySpawning && bSpawnOnBeginPlay && GetWorld() && GetWorld()->IsGameWorld())
+    {
+        ProximityElapsed += DeltaSeconds;
+        ProximityTimer -= DeltaSeconds;
+        if (ProximityTimer <= 0.f)
+        {
+            // Quick at the start so the first view is not empty, then every half second or so
+            ProximityTimer = ProximityElapsed < 4.f ? 0.05f : 0.6f;
+            TickProximity();
+        }
+    }
+
     if (!SwimDebug::IsEnabled()) return;
 
     // Lines render in VR, unlike screen text
     DrawDebugBox(GetWorld(), Box->GetComponentLocation(), Box->GetScaledBoxExtent(), Box->GetComponentQuat(),
                  Box->ShapeColor, false, -1.f, 0, 2.f);
+}
+
+// ---- Proximity spawning ----
+
+void AFishSpawner::TickProximity()
+{
+    UWorld* World = GetWorld();
+    const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+    const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+    if (!Pawn || !FishClass) return;
+
+    FVector ViewLoc = Pawn->GetActorLocation();
+    FRotator ViewRot = Pawn->GetControlRotation();
+    if (PC->PlayerCameraManager) { ViewLoc = PC->PlayerCameraManager->GetCameraLocation(); ViewRot = PC->PlayerCameraManager->GetCameraRotation(); }
+    const FVector Fwd = ViewRot.Vector();
+
+    // Remove fish left far behind, count the ones close by
+    SpawnedFish.RemoveAll([](const TWeakObjectPtr<AFishBase>& W) { return !W.IsValid(); });
+    int32 Nearby = 0;
+    const float DespawnSq = FMath::Square(DespawnDistance);
+    const float ActivationSq = FMath::Square(ActivationRadius);
+    for (int32 i = SpawnedFish.Num() - 1; i >= 0; --i)
+    {
+        AFishBase* Fish = SpawnedFish[i].Get();
+        if (!Fish) continue;
+        const float D2 = FVector::DistSquared(Fish->GetActorLocation(), ViewLoc);
+        if (D2 > DespawnSq)
+        {
+            // Never delete a fish the diver can see (a large one far off in clear water)
+            const FVector To = (Fish->GetActorLocation() - ViewLoc).GetSafeNormal();
+            if (FVector::DotProduct(To, Fwd) < 0.3f || D2 > DespawnSq * 2.25f)
+            {
+                Fish->Destroy();
+                SpawnedFish.RemoveAtSwap(i);
+                continue;
+            }
+        }
+        if (D2 < ActivationSq) ++Nearby;
+    }
+
+    // Create up to two groups per pass until the area around the diver is populated
+    for (int32 Pass = 0; Pass < 2; ++Pass)
+    {
+        if (Nearby >= NearbyTarget || SpawnedFish.Num() >= MaxLiveFish) break;
+        if (!TrySpawnNearPlayer(ViewLoc, Fwd, Nearby)) break;
+    }
+}
+
+bool AFishSpawner::TrySpawnNearPlayer(const FVector& PlayerLoc, const FVector& PlayerFwd, int32& NearbyCount)
+{
+    const float Now = ProximityElapsed;
+
+    // Species: weighted pick, but one that already has a group in view range is less likely (so the diver meets variety),
+    // and a species not spawned for RareRespawnSeconds gets a turn
+    UFishSpeciesData* Species = nullptr;
+    TMap<const UFishSpeciesData*, int32> Live;
+    for (const TWeakObjectPtr<AFishBase>& W : SpawnedFish)
+        if (const AFishBase* F = W.Get())
+            if (FVector::DistSquared(F->GetActorLocation(), PlayerLoc) < FMath::Square(ActivationRadius)) Live.FindOrAdd(F->GetSpecies())++;
+
+    if (FMath::FRand() < 0.35f)
+    {
+        UFishSpeciesData* Stale = nullptr; float StalestAge = RareRespawnSeconds;
+        for (const FFishSpawnEntry& E : SpeciesList)
+        {
+            if (!E.Species || GetGroupPickWeight(E, false, EFishHabitat::Unknown) <= 0.f) continue;
+            const float* T = LastSpawnTime.Find(E.Species);
+            const float Age = T ? Now - *T : 1e6f;
+            if (Age > StalestAge) { Stale = E.Species; StalestAge = Age; }
+        }
+        Species = Stale;
+    }
+    for (int32 Try = 0; !Species && Try < 6; ++Try)
+    {
+        UFishSpeciesData* Pick = PickSpecies();
+        if (!Pick) return false;
+        const int32 Have = Live.FindRef(Pick);
+        if (FMath::FRand() < 1.f / (1.f + 1.2f * Have) || Try == 5) Species = Pick;
+    }
+    if (!Species) return false;
+
+    const bool bHostile = Species->IsHostile();
+    // Find a spot in the ring: in the species' depth band, clear of the seabed, inside the box, not in front of the diver's nose
+    for (int32 Attempt = 0; Attempt < 10; ++Attempt)
+    {
+        const float Ang = FMath::FRandRange(0.f, 2.f * PI);
+        const float Dist = FMath::FRandRange(SpawnRingMin, SpawnRingMax);
+        FVector Candidate = PlayerLoc + FVector(FMath::Cos(Ang), FMath::Sin(Ang), 0.f) * Dist;
+        const float Surface = GetSurfaceZAt(Candidate);
+        const float DMin = FMath::Min(Species->PreferredDepthMin, Species->PreferredDepthMax);
+        const float DMax = FMath::Max(Species->PreferredDepthMin, Species->PreferredDepthMax);
+        Candidate.Z = Surface - FMath::FRandRange(DMin, DMax);
+        const FVector Dir = (Candidate - PlayerLoc).GetSafeNormal();
+        if (!bHostile && Dist < SpawnRingMin + 600.f && FVector::DotProduct(Dir, PlayerFwd) > 0.5f) continue;   // keep it out of view
+        if (!IsValidFishPoint(Species, Candidate, nullptr, /*bRequireInBox=*/true)) continue;
+
+        TMap<FString, int32> PerSpecies;
+        const int32 N = SpawnGroup(Species, Candidate, MaxLiveFish - SpawnedFish.Num(), /*bRequireInBox=*/true, PerSpecies);
+        if (N > 0)
+        {
+            LastSpawnTime.Add(Species, Now);
+            NearbyCount += N;
+            return true;
+        }
+    }
+    return false;
 }
 
 // ---- Baking PCG points (editor only) ----

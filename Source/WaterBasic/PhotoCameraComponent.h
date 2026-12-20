@@ -74,6 +74,56 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo|Scoring", meta = (ClampMin = "0"))
     int32 DiscoveryBonus = 50;
 
+    // ---- Bonus multipliers ----
+
+    // Depth: the subject's depth at which the bonus tops out, and the most it adds (1.0 = up to x2 at that depth)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo|Scoring|Depth", meta = (ClampMin = "100.0", Units = "cm"))
+    float DepthForMaxBonusCm = 1800.f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo|Scoring|Depth", meta = (ClampMin = "0.0"))
+    float MaxDepthBonus = 1.f;
+
+    // Group: each extra visible fish adds this much (up to MaxExtraFish of them) ...
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo|Scoring|Group", meta = (ClampMin = "0.0"))
+    float ExtraFishBonus = 0.10f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo|Scoring|Group", meta = (ClampMin = "0"))
+    int32 MaxExtraFish = 5;
+
+    // ... and each extra DIFFERENT species adds this much (up to MaxExtraSpecies of them)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo|Scoring|Group", meta = (ClampMin = "0.0"))
+    float ExtraSpeciesBonus = 0.25f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo|Scoring|Group", meta = (ClampMin = "0"))
+    int32 MaxExtraSpecies = 3;
+
+    // Scenery: the most each kind of reef adds when it fills the frame (SceneryFullHits samples out of 13)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo|Scoring|Scenery", meta = (ClampMin = "0.0"))
+    float CoralBonus = 0.30f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo|Scoring|Scenery", meta = (ClampMin = "0.0"))
+    float RockBonus = 0.20f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo|Scoring|Scenery", meta = (ClampMin = "0.0"))
+    float AlgaeBonus = 0.10f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo|Scoring|Scenery", meta = (ClampMin = "1"))
+    int32 SceneryFullHits = 4;
+
+    // How far the scenery samples reach
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo|Scoring|Scenery", meta = (ClampMin = "100.0", Units = "cm"))
+    float SceneryRange = 2500.f;
+
+    // A shot with no fish but plenty of reef: points per full kind of scenery (coral / rock / algae), before depth
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo|Scoring|Scenery", meta = (ClampMin = "0"))
+    int32 SceneryOnlyCoralPoints = 8;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo|Scoring|Scenery", meta = (ClampMin = "0"))
+    int32 SceneryOnlyRockPoints = 5;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo|Scoring|Scenery", meta = (ClampMin = "0"))
+    int32 SceneryOnlyAlgaePoints = 3;
+
     // ---- Feedback ----
 
     // Which controller buzzes when the shutter fires (APhotoCamera sets it to the hand holding it)
@@ -135,8 +185,18 @@ private:
 
     float GetRarityMultiplier(const AFishBase* Fish) const;
 
+    // Depth below the surface at a point, in cm (zone query, like the depth meter)
+    float GetDepthAt(const FVector& Location) const;
+
+    // Fires a fan of rays through the frame and counts hits on coral, rock and algae meshes
+    void SampleScenery(const FVector& ViewLocation, const FVector& Dir, float FovDeg, float Range,
+                       int32& OutCoral, int32& OutRock, int32& OutAlgae) const;
+
     // Nothing solid (landscape, rock, coral) between the lens and the fish
     bool HasLineOfSight(const FVector& From, const AFishBase* Fish) const;
+
+    // Cave flora, fauna and creatures in frame: worth points once per kind (deeper pays more)
+    bool ScoreCaveLife(const FVector& ViewLocation, const FVector& Dir, FPhotoResult& Result) const;
 
     void ShowFeedback(const FPhotoResult& Result);
     void PlayHaptic(float Amplitude, float Seconds);

@@ -60,7 +60,6 @@ void UWaterSoundscape::BeginPlay()
     BuildPlaylist();
     PlayNextSong();
     UnderComp = Start(UnderSound);
-    BubbleLoopComp = Start(BubbleLoopSound);
     bWaves = World->GetMapName().Contains(WaveLevelNameContains);
     if (bWaves) WavesComp = Start(WavesSound);
     NextBubble = FMath::RandRange(2.f, 5.f);
@@ -98,17 +97,6 @@ void UWaterSoundscape::TickComponent(float DeltaTime, ELevelTick TickType, FActo
         WavesComp->SetLowPassFilterFrequency(LP);
     }
     if (UnderComp) UnderComp->SetVolumeMultiplier(M * LF * UnderwaterVolume * UnderBlend);
-    if (BubbleLoopComp) BubbleLoopComp->SetVolumeMultiplier(M * LF * UnderwaterVolume * 0.6f * UnderBlend);
-
-    if (UnderBlend > 0.6f)
-    {
-        NextBubble -= DeltaTime;
-        if (NextBubble <= 0.f)
-        {
-            NextBubble = FMath::RandRange(2.5f, 7.f);
-            PlayOneShot(Bubbles, SfxVolume * 0.5f);
-        }
-    }
 }
 
 void UWaterSoundscape::PlayOneShot(const TArray<TObjectPtr<USoundBase>>& Set, float Volume)

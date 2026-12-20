@@ -43,6 +43,14 @@ APhotoCamera::APhotoCamera()
     Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);   // never pushes the swimmer or blocks photos
     Body->SetGenerateOverlapEvents(false);
     if (CubeAsset.Succeeded()) Body->SetStaticMesh(CubeAsset.Object);
+    // Detailed camera model (made by hands_import.py), authored with its front face at the lens (X = 0)
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> CameraModel(TEXT("/Game/Camera/SM_PhotoCamera/StaticMeshes/SM_PhotoCamera.SM_PhotoCamera"));
+    if (CameraModel.Succeeded())
+    {
+        Body->SetStaticMesh(CameraModel.Object);
+        Body->SetRelativeScale3D(FVector(1.f));
+        Body->SetRelativeLocation(FVector::ZeroVector);
+    }
 
     Lens = CreateDefaultSubobject<UPhotoCameraComponent>(TEXT("Lens"));
     Lens->SetupAttachment(Root);
@@ -135,6 +143,9 @@ void APhotoCamera::BeginPlay()
         }
     }
     SetupViewfinder();
+    // No viewfinder on the camera: the frame bars and the back screen are not drawn (the lens still captures the photo)
+    if (FrameFinder) FrameFinder->SetVisibility(false, true);
+    if (Screen) Screen->SetVisibility(false);
     if (Lens) Lens->OnShutter.AddDynamic(this, &APhotoCamera::HandleShutter);
 }
 
@@ -319,12 +330,14 @@ void APhotoCamera::Grab(USceneComponent* Hand, EControllerHand HandId, USceneCom
 {
     if (!Hand) return;
 
-    // Attach keeping the world transform (no pop on the frame it's grabbed), then settle into the held pose.
-    // The aim pose points along the controller ray, which is where a held camera naturally points.
+    // The side grip sits in the fist (the grip pose) and the lens points along the controller ray (the aim pose),
+    // which is where a held camera naturally points. The two poses are fixed to each other on the controller.
     DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
-    AttachToComponent(AimPose ? AimPose : Hand, FAttachmentTransformRules::KeepWorldTransform);
-    SetActorRelativeLocation(HeldOffset);
-    SetActorRelativeRotation(HeldRotation);
+    AttachToComponent(Hand, FAttachmentTransformRules::KeepWorldTransform);
+    const FQuat Ray = AimPose ? Hand->GetComponentQuat().Inverse() * AimPose->GetComponentQuat() : FQuat::Identity;
+    const FQuat Held = Ray * HeldRotation.Quaternion();
+    SetActorRelativeLocation(-Held.RotateVector(GripPoint(HandId)));
+    SetActorRelativeRotation(Held);
 
     RefreshCaptureHiding(Hand->GetOwner());
     SetState(EPhotoCameraState::Held);

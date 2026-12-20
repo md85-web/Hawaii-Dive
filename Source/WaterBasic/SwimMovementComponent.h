@@ -86,6 +86,33 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim", meta = (ClampMin = "0"))
     float ZoneDragInfluence = 1.f;
 
+    // Upgrade shop: scales thrust and top speed together (set each frame from the progression subsystem)
+    UPROPERTY(BlueprintReadWrite, Category = "Swim", meta = (ClampMin = "0.1"))
+    float SpeedMultiplier = 1.f;
+
+    // Upgrade shop (set each frame from UProgressionSubsystem)
+    UPROPERTY(BlueprintReadWrite, Category = "Swim", meta = (ClampMin = "0.05"))
+    float DragMultiplier = 1.f;       // dive suit
+
+    UPROPERTY(BlueprintReadWrite, Category = "Swim", meta = (ClampMin = "0.1"))
+    float StrokeMultiplier = 1.f;     // fins
+
+    // ---- Scooter (bought in the shop): hold A or Shift to boost along your view direction ----
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim|Scooter", meta = (ClampMin = "1.0"))
+    float ScooterBoost = 1.9f;        // speed multiplier while running
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim|Scooter", meta = (ClampMin = "1.0", Units = "s"))
+    float ScooterSeconds = 20.f;      // full battery
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim|Scooter", meta = (ClampMin = "0.0"))
+    float ScooterRechargeRate = 1.5f; // battery seconds regained per second when not running
+
+    UFUNCTION(BlueprintPure, Category = "Swim|Scooter")
+    bool IsScooterActive() const { return bScooterActive; }
+
+    UFUNCTION(BlueprintPure, Category = "Swim|Scooter")
+    float GetScooterFraction() const { const float Max = EffScooterSeconds > 0.f ? EffScooterSeconds : ScooterSeconds; return Max > 0.f ? FMath::Clamp(ScooterCharge / Max, 0.f, 1.f) : 0.f; }
+
     // Terminal velocity clamp (cm/s)
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim", meta = (ClampMin = "1"))
     float MaxSwimSpeed = 600.f;
@@ -168,13 +195,62 @@ public:
     UFUNCTION(BlueprintPure, Category = "Swim")
     bool IsInWater() const { return bInWater; }
 
+    // ---- Turning the body in the water: twist to face a new way, tip head-down to dive, keep turning and drifting ----
+    // Stick input, -1..1. Yaw: right is positive. Pitch: positive tips the head forward and down.
+    void SetTurnInput(float Yaw, float Pitch) { TurnYawInput = Yaw; TurnPitchInput = Pitch; }
+    // A stroke off to one side twists you: Lever = hand relative to the body, DeltaVelocity = the push it gave
+    void AddTwistImpulse(const FVector& Lever, const FVector& DeltaVelocity);
+    // How far the body is from upright, degrees
+    float GetBodyTilt() const;
+    float GetTurnRate() const { return FMath::Abs(YawRate) + FMath::Abs(PitchRate) + FMath::Abs(RollRate); }
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim|Turn", meta = (ClampMin = "0"))
+    float YawSpeed = 90.f;            // stick fully over, deg/s
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim|Turn", meta = (ClampMin = "0"))
+    float PitchSpeed = 70.f;          // deg/s
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim|Turn", meta = (ClampMin = "0.1"))
+    float TurnResponse = 4.f;         // how quickly the turn follows the stick, and how long it carries on after (1/s)
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim|Turn", meta = (ClampMin = "0", ClampMax = "90"))
+    float MaxPitch = 90.f;            // 90 = straight down or straight up
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim|Turn", meta = (ClampMin = "0"))
+    float TwistGain = 0.015f;         // deg/s of twist per (cm of lever x cm/s of push)
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim|Turn", meta = (ClampMin = "10"))
+    float UprightSpeed = 120.f;       // how fast you stand back up out of the water, deg/s
+    /** How fast turning, tipping and rolling die away after you let go (1/s). Lower = longer drift. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim|Turn", meta = (ClampMin = "0.05"))
+    float AngularDrag = 3.5f;
+    /** Roll speed (deg/s) at full stick or stroke gain, and the most you can roll over (deg). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim|Turn", meta = (ClampMin = "0"))
+    float RollSpeed = 70.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim|Turn", meta = (ClampMin = "0", ClampMax = "180"))
+    float MaxRoll = 75.f;
+    /** When "keep horizon level" is on: how fast roll rights itself (deg/s). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim|Turn", meta = (ClampMin = "0"))
+    float LevelSpeed = 35.f;
+
+    // Drag while swimming is scaled by this: below 1 you glide further after each stroke
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim", meta = (ClampMin = "0.05"))
+    float GlideDragScale = 1.f;
+
     // ---- Walking on land (standing mode outside the water) ----
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Walk")
     bool bEnableWalking = true;
 
     // Thumbstick walking speed (cm/s). Kept slow for VR comfort.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Walk", meta = (ClampMin = "0"))
-    float WalkSpeed = 150.f;
+    float WalkSpeed = 260.f;
+
+    // Walking speed is multiplied by this while sprinting
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim|Walk", meta = (ClampMin = "1"))
+    float SprintMultiplier = 1.9f;
+
+    UPROPERTY(Transient, BlueprintReadWrite, Category = "Swim|Walk")
+    bool bSprinting = false;
 
     // How quickly walking speed follows the stick (1/s)
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Walk", meta = (ClampMin = "0.1"))
@@ -229,7 +305,8 @@ public:
     // Instant velocity change from a stroke (VR hands or mouse). In the water it moves you;
     // floating at the surface only the sideways part counts and a strong downward stroke dives;
     // airborne or outside every zone it is ignored.
-    void AddStrokeImpulse(const FVector& DeltaVelocity);
+    // bFromHands: scaled by the Fins upgrade. Other pushes (e.g. out-of-breath lift) pass false.
+    void AddStrokeImpulse(const FVector& DeltaVelocity, bool bFromHands = true);
 
     // Thrust forward from rest for Duration seconds, then measure the coast distance
     void StartTestPulse(float Duration = 1.f);
@@ -240,6 +317,13 @@ private:
    float SurfaceDiveCharge = 0.f;
    FVector ResolveProbeMove(const FVector& ProbeStart, const FVector& Delta, FHitResult& OutHit);
     void ResolveHead(float DeltaTime);
+    void UpdateBodyRotation(float DeltaTime);
+    void RotateAboutHead(const FQuat& Turn);
+    /** Forward, right and up of the diver in the world, from where the head is facing (yaw only, so looking up or down does not tip them). */
+    void GetHeadAxes(FVector& OutForward, FVector& OutRight, FVector& OutUp) const;
+    bool IsHeadUnderSurface() const;
+    float TurnYawInput = 0.f, TurnPitchInput = 0.f;
+    float YawRate = 0.f, PitchRate = 0.f, RollRate = 0.f;   // deg/s; they coast when drift is on
     float HeadFade = 0.f;
     bool bHeadFadeActive = false;
     void UpdateWaterState(const FVector& Location, const FVector& Input);
@@ -258,6 +342,29 @@ private:
     bool CanStandOn(float GroundZ) const;
     void TickWalking(const FVector& Start, const FVector& Input, float DeltaTime);
 
+    // Edge wall: the diver can never leave the water zone's footprint (past it there is no water, so you would fall forever)
+    TWeakObjectPtr<class AZoneActor> EdgeZone;
+    void KeepInsideZone(const FVector& Probe);
+
+#if !UE_BUILD_SHIPPING
+public:
+    // Dev tools (testing builds only): free-fly through everything, to inspect the map quickly
+    bool IsDevFly() const { return bDevFly; }
+    void SetDevFly(bool bOn) { bDevFly = bOn; Velocity = FVector::ZeroVector; }
+    float GetDevFlySpeed() const { return DevFlySpeeds[DevFlySpeedIdx]; }
+    void CycleDevFlySpeed() { DevFlySpeedIdx = (DevFlySpeedIdx + 1) % 4; }
+private:
+    bool bDevFly = false;
+    int32 DevFlySpeedIdx = 1;
+    static constexpr float DevFlySpeeds[4] = { 600.f, 2500.f, 8000.f, 25000.f };   // cm/s
+#endif
+
+public:
+    // How far inside the zone's edge the invisible wall sits
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Swim|Edge", meta = (ClampMin = "0.0", Units = "cm"))
+    float EdgeWallMargin = 400.f;
+
+private:
     // Surface state
     bool bHasZone = false;
     float CachedSurfaceZ = 0.f;
@@ -265,6 +372,10 @@ private:
     bool bHasSubmerged = false;
     bool bGrounded = false;
     bool bIsFloating = false;
+    bool bScooterActive = false;
+    float ScooterCharge = -1.f;       // set to full on first use
+    float EffScooterSeconds = 0.f;    // battery size with the shop tier applied
+    void UpdateScooter(float DeltaTime, FVector& Input);
     float BobPhase = 0.f;
     float BobWeight = 0.f;
     float LastBobOffset = 0.f;

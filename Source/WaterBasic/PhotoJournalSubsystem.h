@@ -67,6 +67,56 @@ struct FPhotoResult
 
     UPROPERTY(BlueprintReadOnly, Category = "Photo")
     int32 FishBlocked = 0;
+
+    // ---- Bonus multipliers (all 1 when they do not apply). Points already include every one of them. ----
+
+    // Deeper subject = worth more
+    UPROPERTY(BlueprintReadOnly, Category = "Photo")
+    float DepthMultiplier = 1.f;
+
+    // Several fish, and several different species, in one shot
+    UPROPERTY(BlueprintReadOnly, Category = "Photo")
+    float GroupMultiplier = 1.f;
+
+    // Coral, rock and algae in the frame
+    UPROPERTY(BlueprintReadOnly, Category = "Photo")
+    float SceneryMultiplier = 1.f;
+
+    // Photographing a hostile fish
+    UPROPERTY(BlueprintReadOnly, Category = "Photo")
+    float DangerMultiplier = 1.f;
+
+    // Less than 1 when this species (or this very fish) has been photographed a lot lately
+    UPROPERTY(BlueprintReadOnly, Category = "Photo")
+    float RepeatMultiplier = 1.f;
+
+    // Visible fish (line of sight) and how many different species among them
+    UPROPERTY(BlueprintReadOnly, Category = "Photo")
+    int32 FishVisible = 0;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Photo")
+    int32 SpeciesVisible = 0;
+
+    // Scenery samples (out of SceneryRays) that landed on each kind of reef
+    UPROPERTY(BlueprintReadOnly, Category = "Photo")
+    int32 CoralHits = 0;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Photo")
+    int32 RockHits = 0;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Photo")
+    int32 AlgaeHits = 0;
+
+    // No fish in frame, but the reef itself was worth something. bHasSubject stays false; Points is set.
+    UPROPERTY(BlueprintReadOnly, Category = "Photo")
+    bool bSceneryOnly = false;
+
+    // Cave life (decor flora/fauna, cave creatures) photographed: its name, and whether it was the first photo of it
+    UPROPERTY(BlueprintReadOnly, Category = "Photo")
+    FString CaveLabel;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Photo")
+    bool bCaveNew = false;
 };
 
 // One row of the field guide: every species in the game, found or not
@@ -130,6 +180,37 @@ public:
     // Writes the image as this species' best photo (PNG in Saved/PhotoJournal). Called by the camera
     // when Result.bNewBest is set. Reads the image back from the GPU: a short hitch, so only on new bests.
     void SaveBestPhoto(const UFishSpeciesData* Species, UTextureRenderTarget2D* Image);
+
+    // ---- Repeat photos ----
+    // Each species builds "fatigue" with every photo (it fades by 1 every RepeatRecoverySeconds). The first
+    // FreePhotos shots count in full, then the value falls (x0.69, 0.53, 0.43 ...) down to MinRepeatMultiplier.
+    // Shooting the very same fish again within SameFishSeconds halves it again. Different fish and
+    // different species always score fresh, so variety pays and farming one fish does not.
+    float GetRepeatMultiplier(const AFishBase* Fish) const;
+    void NoteRepeat(const AFishBase* Fish, float FatigueGain = 1.f);
+    // Reef-only shots: the same spot (within 20 m) photographed again in the last 5 minutes is worth less
+    float GetSceneryRepeatMultiplier(const FVector& Where) const;
+    void NoteScenery(const FVector& Where);
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Journal|Repeats")
+    float FreePhotos = 2.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Journal|Repeats")
+    float RepeatFalloff = 0.45f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Journal|Repeats")
+    float MinRepeatMultiplier = 0.15f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Journal|Repeats", meta = (Units = "s"))
+    float RepeatRecoverySeconds = 90.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Journal|Repeats", meta = (Units = "s"))
+    float SameFishSeconds = 240.f;
+
+    // Bonus points not tied to a photo (Photo Safari goals). Counts toward dive and lifetime score.
+    void AddBonus(int32 Points, const FString& Reason);
+
+    // A Photo Safari goal was finished: counts it and saves
+    void NoteGoalCompleted();
+
+    UFUNCTION(BlueprintPure, Category = "Journal")
+    int32 GetGoalsCompleted() const { return GoalsCompleted; }
 
     // ---- Queries ----
 
@@ -196,6 +277,11 @@ public:
     static constexpr int32 MaxRecentPhotos = 100;
 
 private:
+    struct FFatigue { float Value = 0.f; double Time = 0.0; };
+    TMap<TWeakObjectPtr<const UFishSpeciesData>, FFatigue> SpeciesFatigue;
+    TMap<TWeakObjectPtr<const AFishBase>, double> FishLastPhoto;
+    TArray<TPair<FVector, double>> SceneryShots;
+
     void LoadJournal();
     void SaveJournal(bool bAsync);
     UPhotoJournalSaveGame* MakeSaveObject() const;
@@ -211,6 +297,7 @@ private:
     int32 TotalScore = 0;
     int32 DiveScore = 0;
     int32 PhotosTaken = 0;
+    int32 GoalsCompleted = 0;
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UFishSpeciesData>> AllSpecies;

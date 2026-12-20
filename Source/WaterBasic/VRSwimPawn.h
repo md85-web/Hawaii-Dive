@@ -9,6 +9,7 @@ class USceneComponent;
 class UCameraComponent;
 class UMotionControllerComponent;
 class UStaticMeshComponent;
+class UStaticMesh;
 class UInputMappingContext;
 class UInputAction;
 class UHandMotionTracker;
@@ -18,6 +19,10 @@ class UWaterSoundscape;
 class APhotoCamera;
 class UPhotoCameraSettings;
 class UDiveWristDisplay;
+class UWristWatch;
+class UHandTouchPad;
+class UWristCompass;
+class UDiveGearComponent;
 class ADiveMenu;
 class UMotionControllerComponent;
 struct FInputActionValue;
@@ -74,6 +79,13 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dive")
     TObjectPtr<UDiveWristDisplay> WristDisplay;
 
+    // Right-wrist watch (depth, air, scooter, danger) and the left-wrist compass (Skill Tree unlock)
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dive")
+    TObjectPtr<UWristWatch> Watch;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dive")
+    TObjectPtr<UWristCompass> Compass;
+
     // The camera spawned at BeginPlay
     UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Photo")
     TObjectPtr<APhotoCamera> PhotoCamera;
@@ -90,6 +102,10 @@ public:
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VR")
     TObjectPtr<UMotionControllerComponent> RightController;
+
+    // Fins and scooter slots, carry slots, flashlight and supplies (see DiveGear.h)
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dive")
+    TObjectPtr<UDiveGearComponent> Gear;
 
     // The controllers' AIM poses (where the controller "points", like a laser). The photo camera is held here
     // so its lens follows the controller ray instead of the tilted grip pose.
@@ -126,6 +142,18 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
     TObjectPtr<UInputAction> RightGripAction;
 
+    // Right stick up / down: tip the body to dive or climb
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+    TObjectPtr<UInputAction> SwimTiltAction;
+
+    // Left stick forward / back (the move action only carries left / right)
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+    TObjectPtr<UInputAction> WalkForwardAction;
+
+    // Click the left stick to sprint on land; it lasts until you let the stick go
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+    TObjectPtr<UInputAction> SprintAction;
+
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
     TObjectPtr<UInputAction> LeftTriggerAction;
 
@@ -155,7 +183,7 @@ public:
 
     // Where the menu opens, from the eyes: X = forward (along where you're facing), Y = right, Z = up
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Menu")
-    FVector MenuOffset = FVector(40.f, 0.f, -12.f);
+    FVector MenuOffset = FVector(95.f, 0.f, -5.f);
 
     // Opens the menu, or closes it if it's open. Console: ToggleMenu
     UFUNCTION(Exec, BlueprintCallable, Category = "Menu")
@@ -210,11 +238,46 @@ private:
     void OnGrip(EHandSide Side);
     void OnGripReleased(EHandSide Side);
     void OnTrigger(EHandSide Side);
+    void OnTriggerReleased(EHandSide Side);
     void OnSnapTurn(const FInputActionValue& Value);
     void OnSnapTurnReleased();
     void OnMenu() { ToggleMenu(); }
 
     TWeakObjectPtr<ADiveMenu> ActiveMenu;
+
+    // Gloved hand meshes: [0] left, [1] right
+    UPROPERTY(Transient)
+    TObjectPtr<UStaticMesh> HandOpen[2];
+    UPROPERTY(Transient)
+    TObjectPtr<UStaticMesh> HandGrip[2];
+    void SetHandPose(EHandSide Side, bool bGrip);
+    // Seats a gloved hand on its controller: the closed fist wraps the grip pose (see HandGripPose).
+    void SeatHand(EHandSide Side);
+    // Where a hand mesh goes relative to whatever it is holding by the fist. Forward = wrist to knuckles,
+    // Back = out of the back of the hand, both in the held thing's space; Fist = the middle of the fist there.
+    void OnSwimTilt(const FInputActionValue& Value);
+    void OnWalkForward(const FInputActionValue& Value);
+    void OnWalkForwardReleased() { ForwardStick = 0.f; }
+    void OnSprint();
+    float ForwardStick = 0.f;
+    void OnSwimTiltReleased() { TiltStick = 0.f; }
+    float TurnStick = 0.f;
+    float TiltStick = 0.f;
+public:
+    // Desktop testing (console: Swim.Stick <turn> <tilt>)
+    void SetTestStick(float Turn, float Tilt) { TurnStick = Turn; TiltStick = Tilt; }
+private:
+    static FTransform HandGripPose(const FVector& Forward, const FVector& Back, const FVector& Fist);
+
+    // Laser pointer for menus and boards: a thin beam from each hand's aim pose while it points at a button (or a menu is open).
+    // The trigger presses the button under the beam.
+    void UpdateMenuPointers();
+    bool TryPointerSelect(EHandSide Side);
+    UPROPERTY(Transient)
+    TObjectPtr<UStaticMeshComponent> Beam[2];
+    UPROPERTY(Transient)
+    TObjectPtr<UStaticMeshComponent> BeamDot[2];
+    TWeakObjectPtr<UHandTouchPad> Hovered[2];
 
     bool bSnapLatched = false;
     FVector2D MoveStick = FVector2D::ZeroVector;

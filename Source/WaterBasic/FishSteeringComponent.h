@@ -7,6 +7,15 @@
 class AFishBase;
 class UFishSpeciesData;
 
+UENUM()
+enum class EHostileState : uint8
+{
+    Patrol,     // wandering its patch
+    Warn,       // has noticed the diver: turns, creeps closer
+    Charge,     // going for the bite
+    Retreat     // after a bite, or giving up
+};
+
 // Moves a fish with steering behaviours (Reynolds-style). Each behaviour outputs a DESIRED VELOCITY;
 // they are blended by weight, and the result is applied with a capped turn rate and acceleration,
 // so fish curve and speed up/slow down instead of snapping.
@@ -147,6 +156,10 @@ public:
     UFUNCTION(BlueprintPure, Category = "Steering")
     bool IsFleeing() const { return bFleeing; }
 
+    // Hostile fish only (Patrol / Hunter)
+    EHostileState GetHostileState() const { return HState; }
+    bool IsAttacking() const { return HState == EHostileState::Warn || HState == EHostileState::Charge; }
+
     UFUNCTION(BlueprintPure, Category = "Steering")
     FVector GetVelocity() const { return Velocity; }
 
@@ -164,6 +177,8 @@ private:
     // Behaviours: each returns a desired velocity (cm/s), not a force
     FVector ComputeWander(const UFishSpeciesData& Species, const FVector& Location, float DeltaTime);
     FVector ComputeFlee(const UFishSpeciesData& Species, const FVector& Location, float DeltaTime);
+    FVector ComputeHostile(const UFishSpeciesData& Species, const FVector& Location, float DeltaTime);
+    void Bite(const UFishSpeciesData& Species, const FVector& Location, const FVector& HeadLoc);
     FVector ComputeSchool(const UFishSpeciesData& Species, const FVector& Location, FVector& OutSep, FVector& OutAlign, FVector& OutCoh) const;
 
     // Throttled forward sweep; between probes returns the last result
@@ -197,6 +212,13 @@ private:
 
     bool bFleeing = false;
     float FleeTimer = 0.f;
+
+    // Hostile state machine
+    EHostileState HState = EHostileState::Patrol;
+    float HStateTimer = 0.f;
+    float BiteCooldown = 3.f;      // a diver arriving gets a few seconds' grace
+    float HostileCheckTimer = 0.f;
+    bool bPlayerInBand = false;
 
     TArray<TWeakObjectPtr<AFishBase>> Neighbors;
     float NeighborTimer = 0.f;

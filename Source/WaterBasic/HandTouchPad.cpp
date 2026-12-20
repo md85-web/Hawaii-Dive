@@ -8,6 +8,62 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 
+namespace
+{
+    TArray<TWeakObjectPtr<UHandTouchPad>> GAllPads;
+}
+
+const TArray<TWeakObjectPtr<UHandTouchPad>>& UHandTouchPad::GetAll()
+{
+    GAllPads.RemoveAll([](const TWeakObjectPtr<UHandTouchPad>& P) { return !P.IsValid(); });
+    return GAllPads;
+}
+
+void UHandTouchPad::OnRegister()
+{
+    Super::OnRegister();
+    GAllPads.AddUnique(this);
+}
+
+void UHandTouchPad::OnUnregister()
+{
+    GAllPads.Remove(this);
+    Super::OnUnregister();
+}
+
+bool UHandTouchPad::RayHit(const FVector& Origin, const FVector& Dir, float MaxDist, float& OutDist) const
+{
+    if (!bEnabled || !IsVisible()) return false;
+    const FTransform& T = GetComponentTransform();
+    const FVector O = T.InverseTransformPositionNoScale(Origin);
+    const FVector D = T.InverseTransformVectorNoScale(Dir);
+    if (D.X > -KINDA_SMALL_NUMBER || O.X < -2.f) return false;     // from the front, pointing at the face
+    const float t = -O.X / D.X;
+    if (t < 0.f || t > MaxDist) return false;
+    const FVector P = O + D * t;
+    if (FMath::Abs(P.Y) > Extent.Y || FMath::Abs(P.Z) > Extent.Z) return false;
+    OutDist = t;
+    return true;
+}
+
+void UHandTouchPad::PressFromPointer(EControllerHand Hand)
+{
+    if (!bEnabled) return;
+    UWorld* World = GetWorld();
+    APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
+    if (World && Pawn)
+    {
+        TWeakObjectPtr<APlayerController> WeakPC(Cast<APlayerController>(Pawn->GetController()));
+        if (APlayerController* PC = WeakPC.Get()) PC->SetHapticsByValue(1.f, 1.f, Hand);
+        FTimerHandle Unused;
+        World->GetTimerManager().SetTimer(Unused, FTimerDelegate::CreateWeakLambda(World, [WeakPC, Hand]()
+        {
+            if (APlayerController* PC = WeakPC.Get()) PC->SetHapticsByValue(0.f, 0.f, Hand);
+        }), 0.12f, false);
+    }
+    OnPressed.Broadcast(this);      // the owner may destroy us here
+}
+
 UHandTouchPad::UHandTouchPad()
 {
     PrimaryComponentTick.bCanEverTick = true;
@@ -37,6 +93,14 @@ void UHandTouchPad::SetLabel(UTextRenderComponent* InLabel, const FString& InIdl
 void UHandTouchPad::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
     Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+    if (!bTouchToPress)
+    {
+        // Laser mode: just show the hover highlight
+        Progress = (bHovered && bEnabled) ? 1.f : 0.f;
+        UpdateVisuals();
+        return;
+    }
 
     // Which controller, if any, is inside the box?
     UMotionControllerComponent* Inside = nullptr;
@@ -150,7 +214,7 @@ void UHandTouchPad::UpdateVisuals()
     }
     if (Label)
     {
-        const FString Text = (Shown > 0.f && !HoldText.IsEmpty())
+        const FString Text = (bTouchToPress && Shown > 0.f && !HoldText.IsEmpty())
             ? FString::Printf(TEXT("%s %d%%"), *HoldText, FMath::RoundToInt(Shown * 100.f))
             : IdleText;
         Label->SetText(FText::FromString(Text));

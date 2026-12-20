@@ -46,4 +46,20 @@ namespace DiveUI
                                     const FVector& Centre, float Width, float Height, const FString& IdleText,
                                     const FString& HoldText, float TextSize, float HoldSeconds, const FLinearColor& BaseColor,
                                     const FLinearColor& FillColor);
+
+    // A panel: accent border, dark body (front face at X = 0), and a bright header rule. Width x Height in cm, centred on the parent.
+    void MakeFrame(AActor* Owner, USceneComponent* Parent, UStaticMesh* Cube, UMaterialInterface* ColorMaterial,
+                   float Width, float Height, const FLinearColor& BodyColor, const FLinearColor& Accent);
+
+    // MakeButton plus a coloured strip on its left edge (an icon-as-colour-block that says what kind of button it is)
+    UHandTouchPad* MakeAccentButton(AActor* Owner, USceneComponent* Parent, UStaticMesh* Cube, UMaterialInterface* ColorMaterial,
+                                    const FVector& Centre, float Width, float Height, const FString& IdleText,
+                                    float TextSize, float HoldSeconds, const FLinearColor& BaseColor,
+                                    const FLinearColor& FillColor, const FLinearColor& Accent);
+
+    // A bar meter (2 boxes): dark track with a coloured fill of Fraction (0..1). LeftY = the bar's left edge (+Y is the viewer's left),
+    // it grows toward -Y. Z = vertical centre.
+    void MakeMeter(AActor* Owner, USceneComponent* Parent, UStaticMesh* Cube, UMaterialInterface* ColorMaterial,
+                   float X, float LeftY, float Z, float Width, float Height, float Fraction,
+                   const FLinearColor& FillColor, const FLinearColor& TrackColor);
 }

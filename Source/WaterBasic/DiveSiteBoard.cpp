@@ -1,7 +1,10 @@
 #include "DiveSiteBoard.h"
+#include "TimerManager.h"
+#include "Engine/World.h"
 #include "DiveTravel.h"
 #include "DiveUIBuild.h"
 #include "HandTouchPad.h"
+#include "ProgressionSubsystem.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -14,16 +17,34 @@ DEFINE_LOG_CATEGORY_STATIC(LogDiveSiteBoard, Log, All);
 
 namespace SiteBoardLook
 {
-    const FLinearColor PanelColor(0.01f, 0.025f, 0.05f);
-    const FLinearColor FrameColor(0.03f, 0.03f, 0.035f);
-    const FLinearColor ButtonColor(0.0f, 0.10f, 0.14f);
-    const FLinearColor ButtonFill(0.0f, 0.55f, 0.75f);
-    const FColor TitleColor(140, 230, 255);
+    const FLinearColor PanelColor(0.006f, 0.022f, 0.05f);
+    const FLinearColor FrameColor(0.03f, 0.04f, 0.06f);
+    const FColor TitleColor(160, 240, 255);
     const FColor TaglineColor(255, 225, 150);
-    const FColor BodyColor(235, 240, 245);
+    const FColor BodyColor(240, 244, 248);
+    const FLinearColor TrackColor(0.06f, 0.08f, 0.10f);
     constexpr float FrontX = 0.6f;     // text and pictures sit just in front of the panel face (X = 0)
     constexpr float Gap = 4.f;
     constexpr float Margin = 2.f;
+
+    // Kid-friendly card text per site letter (shown instead of the long adult description, so it also fixes boards saved with old text).
+    // Depth and Skill are 1..3 (meter and word).
+    struct FKidSite { const TCHAR* Letter; const TCHAR* Tag; const TCHAR* Blurb; int32 Depth; int32 Skill; FLinearColor Badge; };
+    const FKidSite KidSites[] = {
+        { TEXT("A"), TEXT("Shore dive"),  TEXT("A deep dive from the beach. Look for coral, rocks and sandy paths."), 3, 2, FLinearColor(1.0f, 0.55f, 0.1f) },
+        { TEXT("B"), TEXT("Start here!"), TEXT("Calm and shallow, close to the shore. A great first dive!"),            1, 1, FLinearColor(0.15f, 0.85f, 0.35f) },
+        { TEXT("C"), TEXT("Shore dive"),  TEXT("Ridges of coral with sandy lanes in between. Twisty and fun!"),         2, 3, FLinearColor(0.65f, 0.35f, 1.0f) },
+        { TEXT("D"), TEXT("Boat dive"),   TEXT("A reef inside the harbor wall. Lots of fish to find!"),                 1, 2, FLinearColor(0.10f, 0.55f, 1.0f) },
+    };
+    const TCHAR* DepthWords[3] = { TEXT("Shallow"), TEXT("Medium"), TEXT("Deep") };
+    const TCHAR* SkillWords[3] = { TEXT("Easy"), TEXT("Medium"), TEXT("Tricky") };
+
+    FLinearColor LevelColor(int32 Level)
+    {
+        if (Level <= 1) return FLinearColor(0.15f, 0.85f, 0.35f);
+        if (Level == 2) return FLinearColor(1.0f, 0.75f, 0.1f);
+        return FLinearColor(1.0f, 0.40f, 0.20f);
+    }
 }
 
 ADiveSiteBoard::ADiveSiteBoard()
@@ -121,8 +142,8 @@ void ADiveSiteBoard::Rebuild()
     }
     const float MapBottom = GridTop + Gap;
     const float MapTop = MapBottom + MapHeight;
-    const float InstrSize = 3.f;
-    const float TitleSize = 6.5f;
+    const float InstrSize = 4.f;
+    const float TitleSize = 8.f;
     const float InstrTop = MapTop + 1.5f + InstrSize;
     const float TitleTop = InstrTop + 1.5f + TitleSize;
     const float HeaderTop = TitleTop + Margin;
@@ -132,8 +153,11 @@ void ADiveSiteBoard::Rebuild()
         DiveUI::MakePicture(this, Root, PlaneMesh, PictureMaterial, PictureParameter, OverviewPicture,
                             FVector(FrontX, 0.f, MapBottom + MapHeight * 0.5f), MapWidth, MapHeight, PictureRotation);
     }
-    DiveUI::MakeText(this, Root, Instructions, FVector(FrontX, 0.f, InstrTop), InstrSize, TaglineColor);
-    DiveUI::MakeText(this, Root, Title, FVector(FrontX, 0.f, TitleTop), TitleSize, TitleColor);
+    // Boards saved with the old wording get the kid wording too
+    const FString ShownInstructions = Instructions == TEXT("Hold your hand on a DIVE button to go there") ? FString(TEXT("Point at DIVE and pull the trigger")) : Instructions;
+    const FString ShownTitle = Title == TEXT("CHOOSE YOUR DIVE SITE") ? FString(TEXT("PICK A DIVE SITE!")) : Title;
+    DiveUI::MakeText(this, Root, ShownInstructions, FVector(FrontX, 0.f, InstrTop), InstrSize, TaglineColor);
+    DiveUI::MakeText(this, Root, ShownTitle, FVector(FrontX, 0.f, TitleTop), TitleSize, TitleColor);
 
     // One dark backing behind the header, and a frame behind everything
     DiveUI::MakeBox(this, Root, CubeMesh, ColorMaterial, FVector(-1.f, 0.f, (MapBottom - Margin + HeaderTop) * 0.5f),
@@ -162,42 +186,126 @@ void ADiveSiteBoard::BuildPanel(int32 Index, const FVector& Centre)
     const float Top = Centre.Z + H * 0.5f;
     const float LeftY = Centre.Y + W * 0.5f - Margin;       // visitor's left edge, inside the margin
 
-    DiveUI::MakeBox(this, Root, CubeMesh, ColorMaterial, FVector(-1.f, Centre.Y, Centre.Z), FVector(2.f, W, H), PanelColor);
+    // Kid card text, found by site letter
+    const FKidSite* Kid = nullptr;
+    for (const FKidSite& K : KidSites)
+    {
+        if (Site.Letter.Equals(K.Letter, ESearchCase::IgnoreCase)) { Kid = &K; break; }
+    }
 
-    // Name across the top, tagline under it
-    const float NameSize = 4.2f;
-    const float TaglineSize = 2.6f;
-    const FString Name = Site.Letter.IsEmpty() ? Site.Name : FString::Printf(TEXT("%s   %s"), *Site.Letter, *Site.Name);
-    DiveUI::MakeText(this, Root, Name, FVector(FrontX, Centre.Y, Top - Margin), NameSize, TitleColor);
-    DiveUI::MakeText(this, Root, Site.Tagline, FVector(FrontX, Centre.Y, Top - Margin - NameSize - 1.f), TaglineSize, TaglineColor);
+    const FLinearColor BadgeColor = Kid ? Kid->Badge : FLinearColor(0.10f, 0.55f, 1.0f);
+    // Panel: coloured rim, dark body, bright rule along the top
+    DiveUI::MakeBox(this, Root, CubeMesh, ColorMaterial, FVector(-1.6f, Centre.Y, Centre.Z), FVector(2.f, W + 2.4f, H + 2.4f), BadgeColor * 0.55f);
+    DiveUI::MakeBox(this, Root, CubeMesh, ColorMaterial, FVector(-1.f, Centre.Y, Centre.Z), FVector(2.f, W, H), PanelColor);
+    DiveUI::MakeBox(this, Root, CubeMesh, ColorMaterial, FVector(0.2f, Centre.Y, Top - 0.6f), FVector(0.6f, W, 1.2f), BadgeColor);
+
+    // Header: coloured letter badge, name, tag
+    const float BadgeSize = 11.f;
+    const float NameSize = 4.f;
+    const float TagSize = 3.f;
+    const bool bBadge = !Site.Letter.IsEmpty();
+    float TextLeft = LeftY;
+    if (bBadge)
+    {
+        const float BadgeZ = Top - Margin - BadgeSize * 0.5f;
+        DiveUI::MakeBox(this, Root, CubeMesh, ColorMaterial, FVector(0.2f, LeftY - BadgeSize * 0.5f, BadgeZ), FVector(0.6f, BadgeSize, BadgeSize), BadgeColor);
+        DiveUI::MakeText(this, Root, Site.Letter, FVector(FrontX + 0.4f, LeftY - BadgeSize * 0.5f, BadgeZ + 4.2f), 8.f, FColor(10, 20, 30));
+        TextLeft = LeftY - BadgeSize - 2.5f;
+    }
+    DiveUI::MakeText(this, Root, Site.Name, FVector(FrontX, TextLeft, Top - Margin), NameSize, TitleColor, EHTA_Left);
+    DiveUI::MakeText(this, Root, Kid ? FString(Kid->Tag) : Site.Tagline, FVector(FrontX, TextLeft, Top - Margin - NameSize - 1.2f), TagSize, TaglineColor, EHTA_Left);
 
     // DIVE button along the bottom
-    const float ButtonHeight = 11.f;
+    const float ButtonHeight = 13.f;
     const float ButtonZ = Centre.Z - H * 0.5f + Margin + ButtonHeight * 0.5f;
-    const FString Label = Site.Letter.IsEmpty() ? FString(TEXT("DIVE")) : FString::Printf(TEXT("DIVE  %s"), *Site.Letter);
-    UHandTouchPad* Pad = DiveUI::MakeButton(this, Root, CubeMesh, ColorMaterial, FVector(3.f, Centre.Y, ButtonZ),
-                                            W - 2.f * Margin, ButtonHeight, Label, TEXT("Diving in..."), 4.f, HoldSeconds,
-                                            ButtonColor, ButtonFill);
-    Pad->PadIndex = Index;
+    // Sites are bought with points (the editor, with no save loaded, shows everything open)
+    UProgressionSubsystem* Progress = UProgressionSubsystem::Get(this);
+    const int32 NeedPoints = UProgressionSubsystem::GetSiteUnlockPoints(Site.Letter);
+    const bool bLocked = Progress && !Progress->IsSiteUnlocked(Site.Letter);
+    const bool bCanBuy = bLocked && Progress->CanBuySite(Site.Letter);
+    FString Label = TEXT("DIVE!");
+    float LabelSize = 6.f;
+    FLinearColor Base(0.02f, 0.22f, 0.08f), Fill(0.04f, 0.40f, 0.14f), Accent(0.15f, 0.90f, 0.35f);
+    if (bLocked)
+    {
+        LabelSize = 3.8f;
+        if (bCanBuy)
+        {
+            Label = FString::Printf(TEXT("Unlock for %s points"), *FText::AsNumber(NeedPoints).ToString());
+            Base = FLinearColor(0.26f, 0.15f, 0.0f); Fill = FLinearColor(0.44f, 0.26f, 0.0f); Accent = FLinearColor(1.0f, 0.72f, 0.05f);
+        }
+        else
+        {
+            Label = FString::Printf(TEXT("Locked: needs %s points"), *FText::AsNumber(NeedPoints).ToString());
+            Base = Fill = FLinearColor(0.05f, 0.055f, 0.07f); Accent = FLinearColor(0.25f, 0.27f, 0.30f);
+        }
+    }
+    UHandTouchPad* Pad = DiveUI::MakeAccentButton(this, Root, CubeMesh, ColorMaterial, FVector(3.f, Centre.Y, ButtonZ),
+                                                  W - 2.f * Margin, ButtonHeight, Label, LabelSize, HoldSeconds, Base, Fill, Accent);
+    Pad->PadIndex = bLocked ? 100 + Index : Index;      // 100+ = unlock this site
+    Pad->Extent.Z = ButtonHeight * 0.5f + 1.5f;         // easy to hit
+    if (bLocked && !bCanBuy) Pad->bEnabled = false;
     Pad->OnPressed.AddDynamic(this, &ADiveSiteBoard::HandlePadPressed);
 
-    // Picture on the left, description to its right, between the tagline and the button
-    const float ContentTop = Top - Margin - NameSize - 1.f - TaglineSize - 2.5f;
+    // Picture on the left; blurb and the Depth / Skill meters to its right
+    const float ContentTop = Top - Margin - BadgeSize - 2.f;
     const float ContentBottom = ButtonZ + ButtonHeight * 0.5f + 2.f;
-    const float PicSize = FMath::Max(5.f, FMath::Min(ContentTop - ContentBottom, W * 0.45f));
+    const float PicSize = FMath::Max(5.f, FMath::Min(ContentTop - ContentBottom, W * 0.42f));
     if (Site.Picture)
     {
         DiveUI::MakePicture(this, Root, PlaneMesh, PictureMaterial, PictureParameter, Site.Picture,
-                            FVector(FrontX, LeftY - PicSize * 0.5f, ContentTop - PicSize * 0.5f), PicSize, PicSize, PictureRotation);
+                            FVector(FrontX, LeftY - PicSize * 0.5f, ContentBottom + PicSize * 0.5f), PicSize, PicSize, PictureRotation);
     }
-    const float TextLeftY = Site.Picture ? LeftY - PicSize - 2.5f : LeftY;
-    DiveUI::MakeText(this, Root, DiveUI::Wrap(Site.Description, WrapChars), FVector(FrontX, TextLeftY, ContentTop),
-                     DescriptionTextSize, BodyColor, EHTA_Left);
+    const float RightLeftY = Site.Picture ? LeftY - PicSize - 2.5f : LeftY;
+    const float RightWidth = RightLeftY - (Centre.Y - W * 0.5f + Margin);
+    const float BlurbSize = 2.8f;
+    const int32 Chars = FMath::Max(10, FMath::FloorToInt(RightWidth / (BlurbSize * 0.56f)));
+    const FString Blurb = Kid ? FString(Kid->Blurb) : Site.Description;
+    DiveUI::MakeText(this, Root, DiveUI::Wrap(Blurb, Chars), FVector(FrontX, RightLeftY, ContentBottom + PicSize), BlurbSize, BodyColor, EHTA_Left);
+
+    if (Kid)
+    {
+        const float RowPitch = 5.6f;
+        const float BlockTop = ContentBottom + 2.f * RowPitch;
+        const struct { const TCHAR* Name; const TCHAR* Word; int32 Level; } Rows[2] = {
+            { TEXT("Depth"), DepthWords[FMath::Clamp(Kid->Depth, 1, 3) - 1], Kid->Depth },
+            { TEXT("Skill"), SkillWords[FMath::Clamp(Kid->Skill, 1, 3) - 1], Kid->Skill },
+        };
+        for (int32 r = 0; r < 2; ++r)
+        {
+            const float RowTop = BlockTop - r * RowPitch;
+            DiveUI::MakeText(this, Root, FString::Printf(TEXT("%s: %s"), Rows[r].Name, Rows[r].Word), FVector(FrontX, RightLeftY, RowTop), 2.7f, TaglineColor, EHTA_Left);
+            DiveUI::MakeMeter(this, Root, CubeMesh, ColorMaterial, 0.2f, RightLeftY, RowTop - 2.7f - 1.2f, FMath::Min(RightWidth, 26.f), 1.2f,
+                              Rows[r].Level / 3.f, LevelColor(Rows[r].Level), TrackColor);
+        }
+    }
 }
 
 void ADiveSiteBoard::HandlePadPressed(UHandTouchPad* Pad)
 {
-    if (Pad) DiveTo(Pad->PadIndex);
+    if (!Pad) return;
+    UProgressionSubsystem* Progress = UProgressionSubsystem::Get(this);
+
+    // Unlock pad: spend the points, then redraw the board (not inside the pad's own event, it is about to be rebuilt)
+    if (Pad->PadIndex >= 100)
+    {
+        const int32 Index = Pad->PadIndex - 100;
+        if (Progress && Sites.IsValidIndex(Index) && Progress->BuySite(Sites[Index].Letter))
+        {
+            if (UWorld* World = GetWorld())
+            {
+                World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]() { Rebuild(); }));
+            }
+        }
+        return;
+    }
+
+    // Belt and braces: a locked site's button is disabled, but check here as well
+    if (Sites.IsValidIndex(Pad->PadIndex))
+    {
+        if (Progress && !Progress->IsSiteUnlocked(Sites[Pad->PadIndex].Letter)) return;
+    }
+    DiveTo(Pad->PadIndex);
 }
 
 bool ADiveSiteBoard::DiveTo(int32 SiteIndex)

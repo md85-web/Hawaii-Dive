@@ -6,9 +6,89 @@
 
 #define LOCTEXT_NAMESPACE "FishSpeciesData"
 
+namespace
+{
+    // Design table: how each species treats the diver. Keyed by asset name. Rows only set the "temperament"
+    // fields (shyness, hostility, danger bonus); size, speed, depth, rarity and spawn weights live in the assets.
+    //
+    // Reading the numbers: Wariness = a passive fish bolts if you approach faster than WarinessSpeed (cm/s)
+    // inside that many cm, so rare fish need a slow, patient approach. Hostile fish warn (turn and creep) for
+    // WarnSeconds, then charge; a bite costs BiteBreath seconds of air and shoves the diver away.
+    struct FSpeciesTemperament
+    {
+        const TCHAR* AssetName;
+        float WarinessDistance;
+        float WarinessSpeed;
+        EFishTemperament Temperament;
+        float AggroRange;
+        float LoseRange;
+        float AggroDepthMin;
+        float AggroDepthMax;
+        float WarnSeconds;
+        float ChargeFraction;
+        float BiteBreath;
+        float Knockback;
+        float RetreatSeconds;
+        float BiteCooldown;
+        float DangerMultiplier;
+    };
+
+    constexpr EFishTemperament P = EFishTemperament::Passive;
+    constexpr EFishTemperament Pat = EFishTemperament::Patrol;
+    constexpr EFishTemperament Hun = EFishTemperament::Hunter;
+
+    const FSpeciesTemperament GTable[] =
+    {
+        //  name                   wary  speed  kind  aggro  lose  dMin  dMax  warn  chg   bite  push  retr  cool  danger
+        { TEXT("DA_Fish_Parrotfish"),   250.f, 45.f, P,   0.f,    0.f,   0.f, 0.f, 0.f,  0.f,  0.f,  0.f,  0.f,  0.f, 1.f },
+        { TEXT("DA_Fish_PotterAngelfish"), 350.f, 30.f, P, 0.f,   0.f,   0.f, 0.f, 0.f,  0.f,  0.f,  0.f,  0.f,  0.f, 1.f },
+        { TEXT("DA_Fish_Stingray"),     450.f, 25.f, P,   0.f,    0.f,   0.f, 0.f, 0.f,  0.f,  0.f,  0.f,  0.f,  0.f, 1.f },
+        { TEXT("DA_Fish_Turtle"),       400.f, 25.f, P,   0.f,    0.f,   0.f, 0.f, 0.f,  0.f,  0.f,  0.f,  0.f,  0.f, 1.f },
+        // Kaku patrols its patch of reef from a few metres down; a warning, then a quick charge
+        { TEXT("DA_Fish_Barracuda"),      0.f,  0.f, Pat, 750.f, 1500.f, 150.f, 0.f, 1.6f, 0.80f, 6.f, 280.f, 4.f,  9.f, 1.8f },
+        // Mano is a deep-water hunter: only goes for a diver below 8 m, wherever they swim, with a long warning
+        { TEXT("DA_Fish_Shark"),          0.f,  0.f, Hun, 1100.f, 2200.f, 800.f, 0.f, 2.2f, 0.80f, 12.f, 420.f, 5.f, 14.f, 3.0f },
+    };
+}
+
+void UFishSpeciesData::PostLoad()
+{
+    Super::PostLoad();
+    const FString MyName = GetName();
+    for (const FSpeciesTemperament& Row : GTable)
+    {
+        if (!MyName.Equals(Row.AssetName)) continue;
+        WarinessDistance = Row.WarinessDistance;
+        WarinessSpeed = Row.WarinessSpeed;
+        Temperament = Row.Temperament;
+        if (Row.Temperament != EFishTemperament::Passive)
+        {
+            AggroRange = Row.AggroRange;
+            LoseInterestRange = Row.LoseRange;
+            AggroDepthMin = Row.AggroDepthMin;
+            AggroDepthMax = Row.AggroDepthMax;
+            WarnSeconds = Row.WarnSeconds;
+            ChargeSpeedFraction = Row.ChargeFraction;
+            BiteBreathSeconds = Row.BiteBreath;
+            BiteKnockback = Row.Knockback;
+            RetreatSeconds = Row.RetreatSeconds;
+            BiteCooldownSeconds = Row.BiteCooldown;
+        }
+        DangerPhotoMultiplier = Row.DangerMultiplier;
+        break;
+    }
+}
+
 FString UFishSpeciesData::GetLabel() const
 {
     return DisplayName.IsEmptyOrWhitespace() ? GetName() : DisplayName.ToString();
+}
+
+FString UFishSpeciesData::GetFullLabel() const
+{
+    return HawaiianName.IsEmptyOrWhitespace()
+        ? GetLabel()
+        : FString::Printf(TEXT("%s - %s"), *HawaiianName.ToString(), *GetLabel());
 }
 
 float UFishSpeciesData::GetRandomScale() const

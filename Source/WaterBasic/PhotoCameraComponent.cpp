@@ -1,4 +1,5 @@
 #include "PhotoCameraComponent.h"
+#include "ProgressionSubsystem.h"
 #include "PhotoCameraSettings.h"
 #include "PhotoJournalSubsystem.h"
 #include "FishBase.h"
@@ -6,6 +7,11 @@
 #include "FishRegistrySubsystem.h"
 #include "FishSteeringComponent.h"
 #include "SwimDebug.h"
+#include "ZoneSubsystem.h"
+#include "CaveContent.h"
+#include "EngineUtils.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -109,17 +115,23 @@ void UPhotoCameraComponent::SetShowDebugCone(bool bShow)
 bool UPhotoCameraComponent::IsReady() const
 {
     const UWorld* World = GetWorld();
-    return World && World->GetTimeSeconds() - LastPhotoTime >= GetSettings()->Cooldown;
+    const UProgressionSubsystem* Progress = UProgressionSubsystem::Get(this);
+    const float CooldownMul = Progress ? Progress->GetCameraCooldownMultiplier() : 1.f;
+    return World && World->GetTimeSeconds() - LastPhotoTime >= GetSettings()->Cooldown * CooldownMul;
 }
 
 int32 UPhotoCameraComponent::GetFilmRemaining() const
 {
-    return GetSettings()->FilmCount > 0 ? FilmRemaining : -1;
+    return GetSettings()->FilmCount > 0 ? FilmRemaining : -1;   // -1 = unlimited
 }
 
 void UPhotoCameraComponent::ReloadFilm()
 {
     FilmRemaining = GetSettings()->FilmCount;
+    if (FilmRemaining > 0)
+    {
+        if (const UProgressionSubsystem* Progress = UProgressionSubsystem::Get(this)) FilmRemaining += Progress->GetExtraFilm();
+    }
 }
 
 FPhotoResult UPhotoCameraComponent::TakePhoto()
@@ -175,10 +187,13 @@ FPhotoResult UPhotoCameraComponent::TakePhotoFromWithFov(const FVector& ViewLoca
         UE_LOG(LogPhotoCamera, Warning, TEXT("No fish registry in this world; restart the editor after building."));
     }
 
+    const UProgressionSubsystem* RangeProgress = UProgressionSubsystem::Get(this);
+    const float RangeMul = RangeProgress ? RangeProgress->GetCameraRangeMultiplier() : 1.f;
+
     // 1. Everything in range (a sphere), then 2. only what is inside the cone.
     //    Comparing cosines avoids an acos per fish: inside when cos(angle) >= cos(half FOV).
     TArray<AFishBase*> Nearby;
-    if (Registry) Registry->GetFishNear(ViewLocation, S->MaxRange, Nearby);
+    if (Registry) Registry->GetFishNear(ViewLocation, S->MaxRange * RangeMul, Nearby);
 
     const float CosHalfFov = FMath::Cos(FMath::DegreesToRadians(ShotFovDeg * 0.5f));
 
@@ -186,9 +201,11 @@ FPhotoResult UPhotoCameraComponent::TakePhotoFromWithFov(const FVector& ViewLoca
     {
         AFishBase* Fish = nullptr;
         float Points = 0.f;      // discovery bonus included, so a new species wins a tie-break
+        float Base = 0.f;        // the same without the discovery bonus (multipliers apply to this)
         float Centering = 0.f;
         float Framing = 0.f;
         float Calm = 1.f;
+        float Repeat = 1.f;      // < 1 when this species / fish was photographed a lot lately (already in Points and Base)
         bool bNew = false;
     };
     TArray<FCandidate> Candidates;
@@ -199,44 +216,117 @@ FPhotoResult UPhotoCameraComponent::TakePhotoFromWithFov(const FVector& ViewLoca
 
         const FVector ToFish = GetFishCenter(Fish) - ViewLocation;
         const float Dist = ToFish.Size();
-        if (Dist < 1.f || Dist > S->MaxRange) continue;
+        if (Dist < 1.f || Dist > S->MaxRange * RangeMul) continue;
         if (FVector::DotProduct(ToFish / Dist, Dir) < CosHalfFov) continue;
 
         FCandidate& C = Candidates.AddDefaulted_GetRef();
         C.Fish = Fish;
         C.Points = ScoreFish(Fish, ViewLocation, Dir, C.Centering, C.Framing, C.Calm);
+        C.Repeat = Journal ? Journal->GetRepeatMultiplier(Fish) : 1.f;
+        C.Points *= C.Repeat;
+        C.Base = C.Points;
         C.bNew = Journal && !Journal->IsDiscovered(Fish->GetSpecies());
         if (C.bNew) C.Points += DiscoveryBonus;
     }
     Result.FishInFrame = Candidates.Num();
 
-    // 3. Best first; the first one the lens can actually see is the subject.
-    //    Only traces until it finds one, so a crowded frame costs a trace or two, not one per fish.
+    // 3. Best first; the first one the lens can actually see is the subject. Up to MaxChecks visible fish are
+    //    counted for the group bonus, so a crowded frame costs at most that many line traces.
     Candidates.Sort([](const FCandidate& A, const FCandidate& B) { return A.Points > B.Points; });
+    constexpr int32 MaxChecks = 8;
+    TSet<const UFishSpeciesData*> VisibleSpecies;
+    const FCandidate* Subject = nullptr;
+    int32 Checked = 0;
     for (const FCandidate& C : Candidates)
     {
+        if (Checked >= MaxChecks) break;
+        ++Checked;
         if (!HasLineOfSight(ViewLocation, C.Fish))
         {
             ++Result.FishBlocked;
             continue;
         }
+        ++Result.FishVisible;
+        VisibleSpecies.Add(C.Fish->GetSpecies());
+        if (!Subject) Subject = &C;
+    }
+    Result.SpeciesVisible = VisibleSpecies.Num();
+
+    // Scenery is sampled for every shot: it multiplies a fish photo, and a shot of just reef is worth a little
+    int32 Coral = 0, Rock = 0, Algae = 0;
+    SampleScenery(ViewLocation, Dir, ShotFovDeg, SceneryRange, Coral, Rock, Algae);
+    Result.CoralHits = Coral;
+    Result.RockHits = Rock;
+    Result.AlgaeHits = Algae;
+    const float FullHits = static_cast<float>(FMath::Max(1, SceneryFullHits));
+    const float CoralFrac = FMath::Clamp(Coral / FullHits, 0.f, 1.f);
+    const float RockFrac = FMath::Clamp(Rock / FullHits, 0.f, 1.f);
+    const float AlgaeFrac = FMath::Clamp(Algae / FullHits, 0.f, 1.f);
+
+    const UProgressionSubsystem* ScoreProgress = UProgressionSubsystem::Get(this);
+    const float ScoreMul = ScoreProgress ? ScoreProgress->GetCameraScoreMultiplier() : 1.f;
+
+    if (Subject)
+    {
+        const UFishSpeciesData* Sp = Subject->Fish->GetSpecies();
         Result.bHasSubject = true;
-        Result.Subject = C.Fish;
-        Result.Species = C.Fish->GetSpecies();
-        Result.Points = FMath::Max(1, FMath::RoundToInt(C.Points));
-        Result.bNewSpecies = C.bNew;
-        Result.Centering = C.Centering;
-        Result.Framing = C.Framing;
-        Result.Calm = C.Calm;
-        break;
+        Result.Subject = Subject->Fish;
+        Result.Species = Subject->Fish->GetSpecies();
+        Result.bNewSpecies = Subject->bNew;
+        Result.Centering = Subject->Centering;
+        Result.Framing = Subject->Framing;
+        Result.Calm = Subject->Calm;
+
+        const float Depth = Subject->Fish->GetDepthCm();
+        Result.DepthMultiplier = 1.f + MaxDepthBonus * FMath::Clamp(Depth / FMath::Max(1.f, DepthForMaxBonusCm), 0.f, 1.f);
+        Result.GroupMultiplier = 1.f + ExtraFishBonus * FMath::Clamp(Result.FishVisible - 1, 0, MaxExtraFish)
+                                     + ExtraSpeciesBonus * FMath::Clamp(Result.SpeciesVisible - 1, 0, MaxExtraSpecies);
+        Result.SceneryMultiplier = 1.f + CoralBonus * CoralFrac + RockBonus * RockFrac + AlgaeBonus * AlgaeFrac;
+        Result.DangerMultiplier = FMath::Max(1.f, Sp->DangerPhotoMultiplier);
+        Result.RepeatMultiplier = Subject->Repeat;
+
+        const float Total = Subject->Base * Result.DepthMultiplier * Result.GroupMultiplier * Result.SceneryMultiplier * Result.DangerMultiplier
+                          + (Subject->bNew ? DiscoveryBonus : 0);
+        Result.Points = FMath::Max(1, FMath::RoundToInt(Total));
+    }
+    else if ((Result.FishInFrame == 0 || Result.FishVisible == 0) && ScoreCaveLife(ViewLocation, Dir, Result))
+    {
+        if (Journal && Result.Points > 0) Journal->AddBonus(Result.Points, Result.CaveLabel);
+    }
+    else if (Result.FishInFrame == 0 || Result.FishVisible == 0)
+    {
+        // No fish: a view of living reef is still worth a few points. Needs real coverage so a stray rock does not count.
+        const float Raw = SceneryOnlyCoralPoints * CoralFrac + SceneryOnlyRockPoints * RockFrac + SceneryOnlyAlgaePoints * AlgaeFrac;
+        if (Raw >= 3.f)
+        {
+            const float Depth = GetDepthAt(ViewLocation);
+            const float DepthMul = 1.f + MaxDepthBonus * FMath::Clamp(Depth / FMath::Max(1.f, DepthForMaxBonusCm), 0.f, 1.f);
+            Result.bSceneryOnly = true;
+            Result.DepthMultiplier = DepthMul;
+            const float Fresh = Journal ? Journal->GetSceneryRepeatMultiplier(ViewLocation) : 1.f;
+            Result.RepeatMultiplier = Fresh;
+            Result.Points = FMath::Max(1, FMath::RoundToInt(Raw * DepthMul * ScoreMul * Fresh));
+        }
     }
 
     if (Result.bHasSubject)
     {
-        UE_LOG(LogPhotoCamera, Log, TEXT("Snap: %s +%d%s (centering %.2f, framing %.2f, calm x%.1f) - %d in frame, %d hidden, film %d"),
+        UE_LOG(LogPhotoCamera, Log, TEXT("Snap: %s +%d%s (centering %.2f, framing %.2f, calm x%.1f, depth x%.2f, group x%.2f [%d fish, %d species], reef x%.2f [coral %d rock %d algae %d], danger x%.1f) - %d in frame, %d hidden, film %d"),
                *Result.Species->GetLabel(), Result.Points, Result.bNewSpecies ? TEXT(" NEW") : TEXT(""),
-               Result.Centering, Result.Framing, Result.Calm, Result.FishInFrame, Result.FishBlocked, Result.FilmRemaining);
-        if (Journal) Journal->RecordPhoto(Result);      // also fills in Result.bNewBest
+               Result.Centering, Result.Framing, Result.Calm, Result.DepthMultiplier, Result.GroupMultiplier,
+               Result.FishVisible, Result.SpeciesVisible, Result.SceneryMultiplier, Coral, Rock, Algae, Result.DangerMultiplier,
+               Result.FishInFrame, Result.FishBlocked, Result.FilmRemaining);
+        if (Journal)
+        {
+            Journal->RecordPhoto(Result);      // also fills in Result.bNewBest
+            Journal->NoteRepeat(Subject->Fish, ScoreProgress ? ScoreProgress->GetFatigueGainMultiplier() : 1.f);
+        }
+    }
+    else if (Result.bSceneryOnly)
+    {
+        UE_LOG(LogPhotoCamera, Log, TEXT("Snap: reef only +%d (coral %d rock %d algae %d, depth x%.2f), film %d"),
+               Result.Points, Coral, Rock, Algae, Result.DepthMultiplier, Result.FilmRemaining);
+        if (Journal) { Journal->AddBonus(Result.Points, TEXT("Reef photo")); Journal->NoteScenery(ViewLocation); }
     }
     else
     {
@@ -247,6 +337,71 @@ FPhotoResult UPhotoCameraComponent::TakePhotoFromWithFov(const FVector& ViewLoca
     ShowFeedback(Result);
     OnShutter.Broadcast(Result);
     return Result;
+}
+
+float UPhotoCameraComponent::GetDepthAt(const FVector& Location) const
+{
+    if (const UWorld* World = GetWorld())
+    {
+        if (const UZoneSubsystem* Zones = World->GetSubsystem<UZoneSubsystem>())
+        {
+            FWaterSample Water;
+            if (Zones->QueryWater(Location, Water)) return FMath::Max(0.f, Water.DepthCm);
+        }
+    }
+    return 0.f;
+}
+
+void UPhotoCameraComponent::SampleScenery(const FVector& ViewLocation, const FVector& Dir, float FovDeg, float Range,
+                                          int32& OutCoral, int32& OutRock, int32& OutAlgae) const
+{
+    OutCoral = OutRock = OutAlgae = 0;
+    UWorld* World = GetWorld();
+    if (!World) return;
+
+    // A centre ray, then a ring of 6 at half the frame and a ring of 6 near the edge: 13 samples across the frame
+    const FRotationMatrix Basis(Dir.Rotation());
+    const FVector Right = Basis.GetScaledAxis(EAxis::Y);
+    const FVector Up = Basis.GetScaledAxis(EAxis::Z);
+    const float HalfTan = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(FovDeg, 1.f, 150.f) * 0.5f));
+
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(PhotoScenery), /*bTraceComplex=*/false, GetOwner());
+    if (const AActor* Holder = GetOwner() ? GetOwner()->GetAttachParentActor() : nullptr) Params.AddIgnoredActor(Holder);
+    if (const APlayerController* PC = World->GetFirstPlayerController())
+    {
+        if (const APawn* Pawn = PC->GetPawn()) Params.AddIgnoredActor(Pawn);
+    }
+
+    auto Sample = [&](float X, float Y)
+    {
+        const FVector Ray = (Dir + Right * (X * HalfTan) + Up * (Y * HalfTan)).GetSafeNormal();
+        FHitResult Hit;
+        if (!World->LineTraceSingleByChannel(Hit, ViewLocation, ViewLocation + Ray * Range, ECC_Visibility, Params)) return;
+        const UStaticMeshComponent* Comp = Cast<UStaticMeshComponent>(Hit.GetComponent());
+        const UStaticMesh* Mesh = Comp ? Comp->GetStaticMesh() : nullptr;
+        if (!Mesh) return;
+        const FString Name = Mesh->GetName();
+        if (Name.Contains(TEXT("Coral")) || Name.Contains(TEXT("Lobata")) || Name.Contains(TEXT("Pocillopora")) || Name.Contains(TEXT("Compressa")))
+        {
+            ++OutCoral;
+        }
+        else if (Name.Contains(TEXT("Sargassum")) || Name.Contains(TEXT("Dictyota")) || Name.Contains(TEXT("Algae")))
+        {
+            ++OutAlgae;
+        }
+        else if (Name.Contains(TEXT("Rock")) || Name.Contains(TEXT("Boulder")) || Name.Contains(TEXT("Stone")) || Name.Contains(TEXT("Cliff")))
+        {
+            ++OutRock;
+        }
+    };
+
+    Sample(0.f, 0.f);
+    for (int32 i = 0; i < 6; ++i)
+    {
+        const float A = i * (2.f * PI / 6.f);
+        Sample(FMath::Cos(A) * 0.5f, FMath::Sin(A) * 0.5f);
+        Sample(FMath::Cos(A + 0.5f) * 0.9f, FMath::Sin(A + 0.5f) * 0.9f);
+    }
 }
 
 float UPhotoCameraComponent::ScoreFish(const AFishBase* Fish, const FVector& ViewLocation, const FVector& ViewDirection,
@@ -283,7 +438,9 @@ float UPhotoCameraComponent::ScoreFish(const AFishBase* Fish, const FVector& Vie
     const bool bFleeing = Fish->Steering && Fish->Steering->IsFleeing();
     OutCalm = bFleeing ? 1.f : CalmBonus;
 
-    return Species->BasePhotoValue * GetRarityMultiplier(Fish) * OutCentering * OutFraming * OutCalm;
+    const UProgressionSubsystem* Progress = UProgressionSubsystem::Get(this);
+    const float ScoreMul = Progress ? Progress->GetCameraScoreMultiplier() : 1.f;
+    return Species->BasePhotoValue * GetRarityMultiplier(Fish) * OutCentering * OutFraming * OutCalm * ScoreMul;
 }
 
 float UPhotoCameraComponent::GetRarityMultiplier(const AFishBase* Fish) const
@@ -330,8 +487,43 @@ void UPhotoCameraComponent::ShowFeedback(const FPhotoResult& Result)
     {
         Text = FString::Printf(TEXT("%s  +%d"), *Result.Species->GetLabel(), Result.Points);
         if (Result.bNewSpecies) Text += TEXT("\nNEW SPECIES!");
+        FString Bonus;
+        auto AddBonus = [&Bonus](const TCHAR* Name, float Mult)
+        {
+            if (Mult > 1.04f) Bonus += FString::Printf(TEXT("%s x%.1f  "), Name, Mult);
+        };
+        AddBonus(TEXT("Depth"), Result.DepthMultiplier);
+        AddBonus(TEXT("Group"), Result.GroupMultiplier);
+        AddBonus(TEXT("Reef"), Result.SceneryMultiplier);
+        AddBonus(TEXT("DANGER"), Result.DangerMultiplier);
+        if (Result.RepeatMultiplier < 0.96f) Bonus += FString::Printf(TEXT("Seen it x%.2f  "), Result.RepeatMultiplier);
+        if (!Bonus.IsEmpty()) Text += TEXT("\n") + Bonus.TrimEnd();
         Color = Result.bNewSpecies ? FColor::Yellow : FColor::Green;
         PlayHaptic(S->ShutterHapticAmplitude, S->ShutterHapticSeconds);
+    }
+    else if (!Result.CaveLabel.IsEmpty())
+    {
+        if (Result.Points > 0)
+        {
+            Text = FString::Printf(TEXT("%s  +%d\nNEW FIND!"), *Result.CaveLabel, Result.Points);
+            if (Result.DepthMultiplier > 1.04f) Text += FString::Printf(TEXT("  Depth x%.1f"), Result.DepthMultiplier);
+            Color = FColor::Yellow;
+            PlayHaptic(S->ShutterHapticAmplitude, S->ShutterHapticSeconds);
+        }
+        else
+        {
+            Text = FString::Printf(TEXT("%s\nAlready logged"), *Result.CaveLabel);
+            Color = FColor(200, 200, 200);
+            PlayHaptic(S->ShutterHapticAmplitude * 0.4f, S->ShutterHapticSeconds * 0.5f);
+        }
+    }
+    else if (Result.bSceneryOnly)
+    {
+        Text = FString::Printf(TEXT("Reef photo  +%d"), Result.Points);
+        if (Result.DepthMultiplier > 1.04f) Text += FString::Printf(TEXT("\nDepth x%.1f"), Result.DepthMultiplier);
+        if (Result.RepeatMultiplier < 0.96f) Text += FString::Printf(TEXT("\nSame spot x%.2f"), Result.RepeatMultiplier);
+        Color = FColor(120, 220, 255);
+        PlayHaptic(S->ShutterHapticAmplitude * 0.7f, S->ShutterHapticSeconds);
     }
     else
     {
@@ -486,3 +678,113 @@ static FAutoConsoleCommandWithWorld GPhotoReloadCommand(
             UE_LOG(LogPhotoCamera, Warning, TEXT("Photo.Reload: run it while playing."));
         }
     }));
+
+
+bool UPhotoCameraComponent::ScoreCaveLife(const FVector& ViewLocation, const FVector& Dir, FPhotoResult& Result) const
+{
+    UWorld* World = GetWorld();
+    if (!World) return false;
+
+    struct FKind { const TCHAR* Key; const TCHAR* Label; int32 Value; int32 MinHits; };
+    static const FKind Kinds[] = {
+        { TEXT("SM_Dec_Crystal_A"), TEXT("Crystal cluster"), 15, 2 },
+        { TEXT("SM_Dec_Crystal_B"), TEXT("Deep crystal"), 20, 2 },
+        { TEXT("SM_Dec_Stalactite"), TEXT("Stalactites"), 8, 2 },
+        { TEXT("SM_Dec_Stalagmite"), TEXT("Stalagmites"), 8, 2 },
+        { TEXT("SM_Dec_TubeWorms"), TEXT("Tube worms"), 25, 1 },
+        { TEXT("SM_Dec_SeaFan"), TEXT("Sea fan"), 20, 1 },
+        { TEXT("SM_Dec_Anemone"), TEXT("Cave anemone"), 25, 1 },
+        { TEXT("SM_Dec_Mushroom"), TEXT("Glow mushrooms"), 20, 1 },
+        { TEXT("SM_Dec_Jelly"), TEXT("Cave jellyfish"), 40, 1 },
+        { TEXT("SM_Dec_Fish"), TEXT("Cave fish"), 35, 1 },
+        { TEXT("SM_Dec_Basalt"), TEXT("Basalt columns"), 10, 2 },
+        { TEXT("SM_Dec_Obsidian"), TEXT("Obsidian"), 12, 2 },
+        { TEXT("SM_Dec_Vent"), TEXT("Thermal vent"), 30, 1 },
+    };
+
+    FString BestKey, BestLabel;
+    int32 BestValue = 0;
+
+    // 1. Cave creatures inside the cone with a clear line to them
+    const float CosHalf = FMath::Cos(FMath::DegreesToRadians(ShotFovDeg * 0.5f));
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(PhotoCave), false, GetOwner());
+    if (const AActor* Holder = GetOwner() ? GetOwner()->GetAttachParentActor() : nullptr) Params.AddIgnoredActor(Holder);
+    if (const APlayerController* PC = World->GetFirstPlayerController())
+    {
+        if (const APawn* Pawn = PC->GetPawn()) Params.AddIgnoredActor(Pawn);
+    }
+    for (TActorIterator<ACaveCreature> It(World); It; ++It)
+    {
+        ACaveCreature* C = *It;
+        if (!C || C->IsHidden() || !C->CanBeSpeared()) continue;      // gone or already dead
+        const FVector To = C->GetActorLocation() - ViewLocation;
+        const float Dist = To.Size();
+        if (Dist < 1.f || Dist > 3500.f || FVector::DotProduct(To / Dist, Dir) < CosHalf) continue;
+        FHitResult Hit;
+        if (World->LineTraceSingleByChannel(Hit, ViewLocation, C->GetActorLocation(), ECC_Visibility, Params) && Hit.GetActor() != C) continue;
+        const TCHAR* Key = TEXT("Eel"); int32 Val = 150;
+        if (C->Kind == ECaveCreatureKind::Stalker) { Key = TEXT("Stalker"); Val = 250; }
+        else if (C->Kind == ECaveCreatureKind::Lurker) { Key = TEXT("Lurker"); Val = 300; }
+        if (Val > BestValue) { BestValue = Val; BestKey = Key; BestLabel = Key; }
+    }
+
+    // 2. Flora and small fauna: a fan of rays, count hits per decor mesh
+    if (BestValue == 0)
+    {
+        const FRotationMatrix Basis(Dir.Rotation());
+        const FVector Right = Basis.GetScaledAxis(EAxis::Y);
+        const FVector Up = Basis.GetScaledAxis(EAxis::Z);
+        const float HalfTan = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(ShotFovDeg, 1.f, 150.f) * 0.5f));
+        TArray<int32> Hits;
+        Hits.Init(0, UE_ARRAY_COUNT(Kinds));
+        auto Sample = [&](float X, float Y)
+        {
+            const FVector Ray = (Dir + Right * (X * HalfTan) + Up * (Y * HalfTan)).GetSafeNormal();
+            FHitResult Hit;
+            if (!World->LineTraceSingleByChannel(Hit, ViewLocation, ViewLocation + Ray * 3500.f, ECC_Visibility, Params)) return;
+            const UStaticMeshComponent* Comp = Cast<UStaticMeshComponent>(Hit.GetComponent());
+            const UStaticMesh* Mesh = Comp ? Comp->GetStaticMesh() : nullptr;
+            if (!Mesh) return;
+            const FString Name = Mesh->GetName();
+            for (int32 i = 0; i < UE_ARRAY_COUNT(Kinds); ++i)
+            {
+                if (Name == Kinds[i].Key) { ++Hits[i]; break; }
+            }
+        };
+        Sample(0.f, 0.f);
+        for (int32 i = 0; i < 8; ++i)
+        {
+            const float A = i * (2.f * PI / 8.f);
+            Sample(FMath::Cos(A) * 0.25f, FMath::Sin(A) * 0.25f);
+            Sample(FMath::Cos(A + 0.4f) * 0.6f, FMath::Sin(A + 0.4f) * 0.6f);
+        }
+        for (int32 i = 0; i < UE_ARRAY_COUNT(Kinds); ++i)
+        {
+            if (Hits[i] >= Kinds[i].MinHits && Kinds[i].Value > BestValue)
+            {
+                BestValue = Kinds[i].Value; BestKey = Kinds[i].Key; BestLabel = Kinds[i].Label;
+            }
+        }
+    }
+    if (BestValue == 0) return false;
+
+    // Deeper pays more: x1 at the surface up to x4 at the bottom of the pit
+    const float DepthCm = GetDepthAt(ViewLocation);
+    const float DepthMul = 1.f + 3.f * FMath::Clamp(DepthCm / 131300.f, 0.f, 1.f);
+    const FString Section = TEXT("CavePhotos");
+    bool bSeen = false;
+    if (GConfig) GConfig->GetBool(*Section, *BestKey, bSeen, GGameUserSettingsIni);
+
+    Result.CaveLabel = BestLabel;
+    Result.bSceneryOnly = true;
+    Result.DepthMultiplier = DepthMul;
+    Result.bCaveNew = !bSeen;
+    Result.Points = bSeen ? 0 : FMath::Max(1, FMath::RoundToInt(BestValue * DepthMul));
+    if (!bSeen && GConfig)
+    {
+        GConfig->SetBool(*Section, *BestKey, true, GGameUserSettingsIni);
+        GConfig->Flush(false, GGameUserSettingsIni);
+    }
+    UE_LOG(LogPhotoCamera, Log, TEXT("Snap: cave life %s +%d (depth x%.2f)%s"), *BestLabel, Result.Points, DepthMul, bSeen ? TEXT(" already logged") : TEXT(" NEW"));
+    return true;
+}

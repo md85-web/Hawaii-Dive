@@ -1,4 +1,5 @@
 #include "WaterAtmosphereSubsystem.h"
+#include "SwimSettings.h"
 #include "WaterAtmosphereSettings.h"
 #include "WaterHabitatSettings.h"
 #include "WaterHabitatMap.h"
@@ -104,7 +105,9 @@ TStatId UWaterAtmosphereSubsystem::GetStatId() const
 void UWaterAtmosphereSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
     Super::OnWorldBeginPlay(InWorld);
+    bRoughWater = USwimSettings::Get()->bRoughWater;      // forced rough water (test option)
     FindLevelObjects();
+    ComputeSeaState();
     bStarted = true;
     bHaveTarget = false;
     TimeToNextUpdate = 0.f;
@@ -258,6 +261,9 @@ void UWaterAtmosphereSubsystem::Tick(float DeltaTime)
     Super::Tick(DeltaTime);
     if (!bStarted) return;
 
+    SeaState = bRoughWater ? 1.f : AutoSeaState;
+    if (AppliedSurfaceLevel != (SeaState > 0.7f ? 2 : SeaState > 0.3f ? 1 : 0)) ApplySurfaceType();
+
     TimeToNextUpdate -= DeltaTime;
     if (TimeToNextUpdate <= 0.f)
     {
@@ -353,6 +359,21 @@ void UWaterAtmosphereSubsystem::UpdateTarget()
         }
     }
 
+    // Cave dive: the water turns black and closes in as you leave the daylight
+    const FString Map = GetWorld()->GetMapName();
+    if (Map.Contains(TEXT("Cave")) && !Map.Contains(TEXT("Hub")))
+    {
+        const float Dark = FMath::Clamp((HeadDepthM - 6.f) / 34.f, 0.f, 1.f);
+        TargetColor = FMath::Lerp(TargetColor, FLinearColor(0.0012f, 0.004f, 0.007f), Dark);
+        Visibility = FMath::Lerp(Visibility, FMath::Min(Visibility, 22.f), Dark);
+    }
+
+    if (SeaState > 0.01f)
+    {
+        Visibility *= FMath::Lerp(1.f, 0.45f, SeaState);
+        TargetColor = TargetColor * FMath::Lerp(1.f, 0.5f, SeaState);
+    }
+
     TargetVisibility = VisibilityOverride > 0.f ? VisibilityOverride : FMath::Max(Visibility, 0.5f);
 
     if (TargetBlend != PrevTargetBlend)
@@ -387,6 +408,62 @@ void UWaterAtmosphereSubsystem::Ease(float DeltaTime)
     }
 }
 
+// How rough this level's sea should be. Looks along the surface in 24 directions from the middle of the water:
+// the further the open water runs before it meets land (the "fetch"), the bigger the waves can build. Sheltered
+// bays, lagoons and the cave mouth (a few metres off the beach) stay calm; far-offshore sites get rough water.
+void UWaterAtmosphereSubsystem::ComputeSeaState()
+{
+    AutoSeaState = 0.f;
+    UWorld* World = GetWorld();
+    if (!World) return;
+    const FString Map = World->GetMapName();
+    if (Map.Contains(TEXT("Cave")) || Map.Contains(TEXT("Hub"))) return;     // tunnels and the hub: always sheltered
+
+    FVector Centre = FVector::ZeroVector;
+    float Surface = 0.f;
+    TActorIterator<AZoneActor> ZoneIt(World);
+    if (!ZoneIt) return;
+    Centre = ZoneIt->GetActorLocation();
+    Surface = ZoneIt->GetSurfaceZ();
+
+    constexpr int32 Rays = 24;
+    constexpr float MaxFetch = 300000.f;      // 3 km of open water is as rough as it gets
+    const FVector From(Centre.X, Centre.Y, Surface + 20.f);
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(SeaFetch), false);
+    float Sum = 0.f, Nearest = MaxFetch;
+    for (int32 i = 0; i < Rays; ++i)
+    {
+        const float A = i * (2.f * PI / Rays);
+        const FVector To = From + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * MaxFetch;
+        FHitResult Hit;
+        const float D = World->LineTraceSingleByChannel(Hit, From, To, ECC_Visibility, Params) ? Hit.Distance : MaxFetch;
+        Sum += D;
+        Nearest = FMath::Min(Nearest, D);
+    }
+    const float MeanFetch = Sum / Rays;
+    // Fetch 600 m or less: calm. Fetch 2.4 km or more: full storm swell.
+    const float Fetch = FMath::Clamp((MeanFetch - 60000.f) / 180000.f, 0.f, 1.f);
+    // Standing near the shore also calms the water, however far the open water reaches
+    const float Offshore = FMath::Clamp((Nearest - 5000.f) / 40000.f, 0.f, 1.f);
+    AutoSeaState = Fetch * FMath::Lerp(0.5f, 1.f, Offshore);
+    UE_LOG(LogWaterAtmosphere, Log, TEXT("Sea state %.2f (mean fetch %.0f m, nearest shore %.0f m)"), AutoSeaState, MeanFetch / 100.f, Nearest / 100.f);
+}
+
+void UWaterAtmosphereSubsystem::ApplySurfaceType()
+{
+    AppliedSurfaceLevel = SeaState > 0.7f ? 2 : SeaState > 0.3f ? 1 : 0;
+    UWorld* World = GetWorld();
+    if (!World) return;
+    UMaterialInterface* Storm = nullptr;
+    if (AppliedSurfaceLevel == 2) Storm = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/MI_WaterSurface_Storm.MI_WaterSurface_Storm"));
+    else if (AppliedSurfaceLevel == 1) Storm = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/MI_WaterSurface_Choppy.MI_WaterSurface_Choppy"));
+    for (TActorIterator<AZoneActor> It(World); It; ++It)
+    {
+        It->SurfaceMaterialOverride = Storm;
+        It->UpdateSurface();
+    }
+}
+
 void UWaterAtmosphereSubsystem::ApplyToFog(float HeadZ)
 {
     UExponentialHeightFogComponent* F = Fog.Get();
@@ -409,9 +486,10 @@ void UWaterAtmosphereSubsystem::ApplyToFog(float HeadZ)
     Water.Directional = FLinearColor::Black;       // no sun glare through the water
     Water.SkyContribution = FLinearColor::Black;   // sky atmosphere must not brighten the water
 
-    const FFogValues Wanted = (CurBlend >= 1.f) ? Water
-                            : (CurBlend <= 0.f) ? AirFog
-                            : FFogValues::Lerp(AirFog, Water, CurBlend);
+    FFogValues Wanted = (CurBlend >= 1.f) ? Water
+                      : (CurBlend <= 0.f) ? AirFog
+                      : FFogValues::Lerp(AirFog, Water, CurBlend);
+    if (bDevNoFog) { Wanted.Density = 0.f; Wanted.SecondDensity = 0.f; }
 
     if (!bFogWritten || Wanted.DiffersFrom(LastFog, Settings->PushThreshold))
     {
@@ -477,10 +555,11 @@ void UWaterAtmosphereSubsystem::ApplyToMPC()
         LastMPCColor = CurColor;
         bWrote = true;
     }
-    if (ScalarDiffers(CurVisibility, LastMPCVisibility, 0.002f, 0.1f))
+    const float EffVisibility = bDevNoFog ? 1000000.f : CurVisibility;
+    if (ScalarDiffers(EffVisibility, LastMPCVisibility, 0.002f, 0.1f))
     {
-        bAllFound &= Inst->SetScalarParameterValue(Settings->VisibilityParamName, CurVisibility);
-        LastMPCVisibility = CurVisibility;
+        bAllFound &= Inst->SetScalarParameterValue(Settings->VisibilityParamName, EffVisibility);
+        LastMPCVisibility = EffVisibility;
         bWrote = true;
     }
 

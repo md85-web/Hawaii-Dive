@@ -29,7 +29,25 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Touch Pad", meta = (Units = "cm"))
     FVector Extent = FVector(10.f, 30.f, 6.f);
 
-    // How long a hand has to stay in the box
+    // Pressing by holding a hand in the box is off: pads are pointed at with the controller's laser and pressed with the
+    // trigger (see AVRSwimPawn). Turn on to also allow the old hold-a-hand-in-the-box press.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Touch Pad")
+    bool bTouchToPress = false;
+
+    // Every live pad, for the pawn's pointer
+    static const TArray<TWeakObjectPtr<UHandTouchPad>>& GetAll();
+
+    // Ray (world space) against this pad's button face. True with the distance if it hits.
+    bool RayHit(const FVector& Origin, const FVector& Dir, float MaxDist, float& OutDist) const;
+
+    // Highlight while the laser rests on it
+    void SetHovered(bool bInHovered) { bHovered = bInHovered; }
+    bool IsHovered() const { return bHovered; }
+
+    // The trigger was pressed on it
+    void PressFromPointer(EControllerHand Hand);
+
+    // How long a hand has to stay in the box (only if bTouchToPress)
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Touch Pad", meta = (ClampMin = "0.0", Units = "s"))
     float HoldSeconds = 1.f;
 
@@ -62,6 +80,8 @@ public:
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:
+    virtual void OnRegister() override;
+    virtual void OnUnregister() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
@@ -70,6 +90,7 @@ private:
     void StopHaptics();
 
     float Progress = 0.f;
+    bool bHovered = false;
     bool bLatched = false;               // fired; waiting for the hand to leave
     bool bHapticsOn = false;
     EControllerHand HapticHand = EControllerHand::Left;

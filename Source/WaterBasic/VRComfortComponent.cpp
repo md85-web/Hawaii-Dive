@@ -59,7 +59,8 @@ void UVRComfortComponent::TickComponent(float DeltaTime, ELevelTick TickType,
     if (bVignetteEnabled)
     {
         const float Range = FMath::Max(S->MaxSwimSpeed - VignetteMinSpeed, 1.f);
-        const float Alpha = FMath::Clamp((S->Velocity.Size() - VignetteMinSpeed) / Range, 0.f, 1.f);
+        const float Alpha = FMath::Max(FMath::Clamp((S->Velocity.Size() - VignetteMinSpeed) / Range, 0.f, 1.f),
+                                       FMath::Clamp(S->GetTurnRate() / 100.f, 0.f, 1.f));
         Target = Alpha * MaxVignette;
     }
 

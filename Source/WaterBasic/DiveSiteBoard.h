@@ -60,10 +60,10 @@ public:
     TArray<FDiveSiteInfo> Sites;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dive Sites")
-    FString Title = TEXT("CHOOSE YOUR DIVE SITE");
+    FString Title = TEXT("PICK A DIVE SITE!");
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dive Sites")
-    FString Instructions = TEXT("Hold your hand on a DIVE button to go there");
+    FString Instructions = TEXT("Point at DIVE and pull the trigger");
 
     // Map of the whole bay above the panels (empty = no map)
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dive Sites")
@@ -96,7 +96,7 @@ public:
     float BottomHeight = 75.f;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Board Look", meta = (ClampMin = "1.0", Units = "cm"))
-    float DescriptionTextSize = 2.4f;
+    float DescriptionTextSize = 2.8f;
 
     // Description line length, in characters
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Board Look", meta = (ClampMin = "10", ClampMax = "80"))

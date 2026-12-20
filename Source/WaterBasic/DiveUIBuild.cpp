@@ -158,4 +158,36 @@ namespace DiveUI
         Pad->SetLabel(Label, IdleText, HoldText);
         return Pad;
     }
+
+    void MakeFrame(AActor* Owner, USceneComponent* Parent, UStaticMesh* Cube, UMaterialInterface* ColorMaterial,
+                   float Width, float Height, const FLinearColor& BodyColor, const FLinearColor& Accent)
+    {
+        constexpr float Rim = 1.2f;
+        MakeBox(Owner, Parent, Cube, ColorMaterial, FVector(-1.6f, 0.f, 0.f), FVector(2.f, Width + 2.f * Rim, Height + 2.f * Rim), Accent * 0.55f);
+        MakeBox(Owner, Parent, Cube, ColorMaterial, FVector(-1.f, 0.f, 0.f), FVector(2.f, Width, Height), BodyColor);
+        MakeBox(Owner, Parent, Cube, ColorMaterial, FVector(0.2f, 0.f, Height * 0.5f - 0.6f), FVector(0.6f, Width, 1.2f), Accent);
+    }
+
+    UHandTouchPad* MakeAccentButton(AActor* Owner, USceneComponent* Parent, UStaticMesh* Cube, UMaterialInterface* ColorMaterial,
+                                    const FVector& Centre, float Width, float Height, const FString& IdleText,
+                                    float TextSize, float HoldSeconds, const FLinearColor& BaseColor,
+                                    const FLinearColor& FillColor, const FLinearColor& Accent)
+    {
+        UHandTouchPad* Pad = MakeButton(Owner, Parent, Cube, ColorMaterial, Centre, Width, Height, IdleText, TEXT("..."),
+                                        TextSize, HoldSeconds, BaseColor, FillColor);
+        MakeBox(Owner, Parent, Cube, ColorMaterial, Centre + FVector(0.4f, Width * 0.5f - 1.3f, 0.f), FVector(0.6f, 2.f, Height - 1.f), Accent);
+        return Pad;
+    }
+
+    void MakeMeter(AActor* Owner, USceneComponent* Parent, UStaticMesh* Cube, UMaterialInterface* ColorMaterial,
+                   float X, float LeftY, float Z, float Width, float Height, float Fraction,
+                   const FLinearColor& FillColor, const FLinearColor& TrackColor)
+    {
+        MakeBox(Owner, Parent, Cube, ColorMaterial, FVector(X, LeftY - Width * 0.5f, Z), FVector(0.5f, Width, Height), TrackColor);
+        const float FillWidth = Width * FMath::Clamp(Fraction, 0.f, 1.f);
+        if (FillWidth > 0.05f)
+        {
+            MakeBox(Owner, Parent, Cube, ColorMaterial, FVector(X + 0.3f, LeftY - FillWidth * 0.5f, Z), FVector(0.5f, FillWidth, Height), FillColor);
+        }
+    }
 }

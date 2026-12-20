@@ -74,6 +74,10 @@ public:
     UPROPERTY(SaveGame)
     int32 PhotosTaken = 0;
 
+    // Photo Safari goals finished, ever (added after version 1; old saves load it as 0)
+    UPROPERTY(SaveGame)
+    int32 GoalsCompleted = 0;
+
     UPROPERTY(SaveGame)
     TArray<FPhotoJournalSpeciesRecord> SpeciesRecords;
 

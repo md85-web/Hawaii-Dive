@@ -128,6 +128,38 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawner")
     EFishWeightMode WeightMode = EFishWeightMode::PerFish;
 
+    // ---- Proximity spawning ----
+    // On: nothing spawns at the start. Fish are created in a ring around the diver as they swim, and removed
+    // when left far behind, so there is always something new close by and no fish is photographed twice for lack of choice.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawner|Proximity")
+    bool bProximitySpawning = true;
+
+    // Fish to keep within ActivationRadius of the diver
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawner|Proximity", meta = (ClampMin = "0", EditCondition = "bProximitySpawning"))
+    int32 NearbyTarget = 18;
+
+    // Never more fish than this alive from this spawner at once (VR frame budget)
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawner|Proximity", meta = (ClampMin = "1", EditCondition = "bProximitySpawning"))
+    int32 MaxLiveFish = 40;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawner|Proximity", meta = (Units = "cm", EditCondition = "bProximitySpawning"))
+    float ActivationRadius = 4500.f;
+
+    // New groups appear between these distances from the diver (past the usual water visibility, so they do not pop in)
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawner|Proximity", meta = (Units = "cm", EditCondition = "bProximitySpawning"))
+    float SpawnRingMin = 2200.f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawner|Proximity", meta = (Units = "cm", EditCondition = "bProximitySpawning"))
+    float SpawnRingMax = 4200.f;
+
+    // Fish farther than this from the diver are removed
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawner|Proximity", meta = (Units = "cm", EditCondition = "bProximitySpawning"))
+    float DespawnDistance = 7500.f;
+
+    // A listed species that has not been spawned for this long is favoured, so rare fish keep turning up
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawner|Proximity", meta = (Units = "s", EditCondition = "bProximitySpawning"))
+    float RareRespawnSeconds = 150.f;
+
     // Where spawn points come from
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spawner")
     EFishSpawnSource Source = EFishSpawnSource::Box;
@@ -248,4 +280,11 @@ private:
     AFishBase* SpawnOne(UFishSpeciesData* Species, const FVector& Location);
 
     TArray<TWeakObjectPtr<AFishBase>> SpawnedFish;
+
+    // Proximity mode: one pass every ProximityInterval seconds
+    void TickProximity();
+    bool TrySpawnNearPlayer(const FVector& PlayerLoc, const FVector& PlayerFwd, int32& NearbyCount);
+    float ProximityTimer = 0.f;
+    float ProximityElapsed = 0.f;
+    TMap<TWeakObjectPtr<const UFishSpeciesData>, float> LastSpawnTime;
 };

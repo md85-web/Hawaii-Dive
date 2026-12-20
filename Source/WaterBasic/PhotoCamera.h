@@ -110,11 +110,6 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera", meta = (ClampMin = "1.0", Units = "cm"))
     float GrabRadius = 25.f;
 
-    // Where the camera sits in the hand, relative to the controller's aim pose (or the grip pose if the
-    // pawn gives no aim pose). The aim pose sits at the front of the controller, pointing along its ray.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera")
-    FVector HeldOffset = FVector(4.f, 0.f, 1.f);
-
     // Extra rotation in the hand. Zero = the lens points exactly along the controller ray.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera")
     FRotator HeldRotation = FRotator::ZeroRotator;
@@ -129,6 +124,12 @@ public:
 
     // The strap point (the pawn's CameraHolster component). Call once after spawning.
     void SetHolster(USceneComponent* InHolster);
+
+    // Middle of the side grip that hand wraps, in the camera's own space (lens at the origin, looking +X)
+    static FVector GripPoint(EControllerHand HandId)
+    {
+        return FVector(-2.6f, HandId == EControllerHand::Left ? -3.9f : 3.9f, -0.3f);
+    }
 
     // Clip onto the strap now
     UFUNCTION(BlueprintCallable, Category = "Photo Camera")

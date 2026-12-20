@@ -22,6 +22,16 @@ namespace
 {
     // The world a trip is leaving. Cleared by itself when that world goes away (weak pointer).
     TWeakObjectPtr<UWorld> GTravelingFrom;
+
+    // The cave game has its own hub, so it never passes through the museum one
+    TSoftObjectPtr<UWorld> HubFor(const UWorld* World)
+    {
+        if (World && World->GetMapName().Contains(TEXT("Cave")))
+        {
+            return TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/Game/Levels/Cave/L_CaveHub_MokuOla.L_CaveHub_MokuOla")));
+        }
+        return GetDefault<UDiveTravelSettings>()->HubLevel;
+    }
 }
 
 bool UDiveTravelLibrary::TravelToLevel(const UObject* WorldContext, TSoftObjectPtr<UWorld> Level)
@@ -61,7 +71,8 @@ bool UDiveTravelLibrary::TravelToLevel(const UObject* WorldContext, TSoftObjectP
 
 bool UDiveTravelLibrary::ReturnToHub(const UObject* WorldContext)
 {
-    return TravelToLevel(WorldContext, GetDefault<UDiveTravelSettings>()->HubLevel);
+    const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::ReturnNull) : nullptr;
+    return TravelToLevel(WorldContext, HubFor(World));
 }
 
 void UDiveTravelLibrary::QuitGame(const UObject* WorldContext)
@@ -75,7 +86,7 @@ void UDiveTravelLibrary::QuitGame(const UObject* WorldContext)
 bool UDiveTravelLibrary::IsInHub(const UObject* WorldContext)
 {
     const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::ReturnNull) : nullptr;
-    const TSoftObjectPtr<UWorld>& Hub = GetDefault<UDiveTravelSettings>()->HubLevel;
+    const TSoftObjectPtr<UWorld> Hub = HubFor(World);
     if (!World || Hub.IsNull()) return false;
 
     // In PIE the package is called UEDPIE_0_<name>: compare without that prefix

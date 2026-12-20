@@ -94,6 +94,15 @@ void UFishRegistrySubsystem::GetFishNear(const FVector& Location, float Radius, 
     }
 }
 
+void UFishRegistrySubsystem::GetAllFish(TArray<AFishBase*>& OutFish) const
+{
+    OutFish.Reset();
+    for (const TWeakObjectPtr<AFishBase>& Weak : Fish)
+    {
+        if (AFishBase* F = Weak.Get()) OutFish.Add(F);
+    }
+}
+
 void UFishRegistrySubsystem::GetFishBySpecies(const UFishSpeciesData* Species, TArray<AFishBase*>& OutFish) const
 {
     OutFish.Reset();
@@ -195,3 +204,15 @@ static FAutoConsoleCommandWithWorld GFishListCommand(
             if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 8.f, FColor::Red, Msg);
         }
     }));
+
+void UFishRegistrySubsystem::ReportThreat(const FString& FishName)
+{
+    if (const UWorld* World = GetWorld()) ThreatTime = World->GetTimeSeconds();
+    ThreatName = FishName;
+}
+
+bool UFishRegistrySubsystem::HasRecentThreat(float WithinSeconds) const
+{
+    const UWorld* World = GetWorld();
+    return World && (World->GetTimeSeconds() - ThreatTime) < WithinSeconds;
+}

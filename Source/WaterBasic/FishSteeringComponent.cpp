@@ -3,6 +3,9 @@
 #include "FishSpeciesData.h"
 #include "ZoneSubsystem.h"
 #include "FishRegistrySubsystem.h"
+#include "BreathSubsystem.h"
+#include "ProgressionSubsystem.h"
+#include "SwimMovementComponent.h"
 #include "SwimDebug.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
@@ -68,7 +71,10 @@ void UFishSteeringComponent::TickComponent(float DeltaTime, ELevelTick TickType,
         Neighbors.Reset();
     }
 
-    const FVector FleeDesired = ComputeFlee(*Species, Location, DeltaTime);
+    const bool bHostile = Species->IsHostile();
+    const FVector FleeDesired = bHostile ? FVector::ZeroVector : ComputeFlee(*Species, Location, DeltaTime);
+    if (bHostile) bFleeing = false;
+    const FVector HostileDesired = bHostile ? ComputeHostile(*Species, Location, DeltaTime) : FVector::ZeroVector;
     const FVector WanderDesired = ComputeWander(*Species, Location, DeltaTime);
     FVector Sep, Align, Coh;
     const FVector SchoolDesired = ComputeSchool(*Species, Location, Sep, Align, Coh);
@@ -85,7 +91,7 @@ void UFishSteeringComponent::TickComponent(float DeltaTime, ELevelTick TickType,
     const bool bHaveHead = SpaceRegistry && SpaceRegistry->HasPlayerView();
     const FVector HeadLoc = bHaveHead ? SpaceRegistry->GetPlayerViewLocation() : FVector::ZeroVector;
     const float Size = GetFishRadius();
-    if (bHaveHead && PersonalSpace > 0.f)
+    if (bHaveHead && PersonalSpace > 0.f && !bHostile)
     {
         const FVector Away = Location - HeadLoc;
         const float Dist = Away.Size();
@@ -99,15 +105,23 @@ void UFishSteeringComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 
     FVector Desired = FleeDesired * FleeWeight + WanderDesired * WanderWeight * WanderScale + SchoolDesired
                     + AvoidVel * AvoidWeight + SpaceDesired * PersonalSpaceWeight;
-    Desired = Desired.GetClampedToMaxSize(Species->MaxSpeed);
+    if (bHostile)
+    {
+        // A hostile fish ignores the diver's personal space and its schoolmates: patrol = wander, otherwise the state machine drives
+        const FVector Base = (HState == EHostileState::Patrol) ? WanderDesired * WanderWeight : HostileDesired * 3.f;
+        const float AvoidScale = (HState == EHostileState::Charge) ? 0.6f : 1.f;     // a charge pushes harder past rocks
+        Desired = Base + AvoidVel * AvoidWeight * AvoidScale;
+    }
+    Desired = Desired.GetClampedToMaxSize(Species->MaxSpeed * ((bHostile && HState == EHostileState::Charge) ? FMath::Max(1.f, Species->ChargeSpeedFraction) : 1.f));
 
     float TurnMultiplier = 1.f;
+    if (bHostile && (HState == EHostileState::Charge || HState == EHostileState::Warn)) TurnMultiplier = FleeTurnRateMultiplier;
     if (bFleeing)  TurnMultiplier = FMath::Max(TurnMultiplier, FleeTurnRateMultiplier);
     if (bAvoidHit) TurnMultiplier = FMath::Max(TurnMultiplier, AvoidTurnRateMultiplier);
     ApplySteering(*Species, Desired, DeltaTime, TurnMultiplier);
 
     // Hard clearance: never let the fish sit inside the diver's head, whatever the steering managed
-    if (bHaveHead && MinHeadClearance > 0.f)
+    if (bHaveHead && MinHeadClearance > 0.f && !bHostile)
     {
         const FVector Now = GetOwner()->GetActorLocation();
         const FVector Away = Now - HeadLoc;
@@ -246,7 +260,17 @@ FVector UFishSteeringComponent::ComputeFlee(const UFishSpeciesData& Species, con
 
     // CLOSING speed, not raw speed: a diver racing past sideways is less alarming than one coming straight at you
     const float Closing = FVector::DotProduct(Registry->GetPlayerViewVelocity(), -AwayDir);
-    bool bThreat = Distance < Species.FleeDistance && Closing > Species.FleeSpeedThreshold;
+    // Rebreather: no bubbles, so fish notice the diver later
+    const UProgressionSubsystem* Prog = UProgressionSubsystem::Get(this);
+    const float Quiet = Prog ? Prog->GetFishWarinessMultiplier() : 1.f;
+    const float FleeDist = Species.FleeDistance * Quiet;
+    const float WaryDist = Species.WarinessDistance * Quiet;
+    bool bThreat = Distance < FleeDist && Closing > Species.FleeSpeedThreshold;
+    // Wary fish (the rare ones) bolt at any approach inside WarinessDistance; only a diver hovering still is safe
+    if (!bThreat && WaryDist > 0.f && Distance < WaryDist && Closing > Species.WarinessSpeed)
+    {
+        bThreat = true;
+    }
 
     // Startle spreads through a school: if a nearby schoolmate is fleeing and the diver isn't far, flee too.
     // (A fish only reacts to a mate that is ALREADY fleeing, so this ripples outward over a few frames.)
@@ -264,7 +288,7 @@ FVector UFishSteeringComponent::ComputeFlee(const UFishSpeciesData& Species, con
     {
         FleeTimer -= DeltaTime;
         // Calm down only when the timer has run out AND the diver is well beyond the scare distance
-        if (FleeTimer <= 0.f && Distance > Species.FleeDistance * CalmDistanceMultiplier)
+        if (FleeTimer <= 0.f && Distance > FMath::Max(FleeDist, WaryDist) * CalmDistanceMultiplier)
         {
             bFleeing = false;
             bHasTarget = false;                   // pick a fresh wander target instead of heading back to the old one
@@ -285,6 +309,150 @@ FVector UFishSteeringComponent::ComputeFlee(const UFishSpeciesData& Species, con
         Dir.Normalize();
     }
     return Dir * Species.MaxSpeed;               // full speed
+}
+
+// ------------------------------------------------------------------ Hostile
+
+FVector UFishSteeringComponent::ComputeHostile(const UFishSpeciesData& Species, const FVector& Location, float DeltaTime)
+{
+    const UWorld* World = GetWorld();
+    UFishRegistrySubsystem* Registry = World ? World->GetSubsystem<UFishRegistrySubsystem>() : nullptr;
+    if (!Registry || !Registry->HasPlayerView())
+    {
+        HState = EHostileState::Patrol;
+        return FVector::ZeroVector;
+    }
+
+    const FVector Head = Registry->GetPlayerViewLocation();
+    const FVector ToHead = Head - Location;
+    const float Dist = ToHead.Size();
+    const FVector DirToHead = Dist > 1.f ? ToHead / Dist : GetOwner()->GetActorForwardVector();
+
+    HStateTimer -= DeltaTime;
+    BiteCooldown -= DeltaTime;
+
+    // The diver's depth decides whether they are fair game (checked a few times a second, it is a zone query)
+    HostileCheckTimer -= DeltaTime;
+    if (HostileCheckTimer <= 0.f)
+    {
+        HostileCheckTimer = 0.25f;
+        float PlayerDepth = 0.f;
+        if (const UZoneSubsystem* Zones = World->GetSubsystem<UZoneSubsystem>())
+        {
+            FWaterSample Water;
+            if (Zones->QueryWater(Head, Water)) PlayerDepth = Water.DepthCm;
+        }
+        const float Lo = Species.AggroDepthMin;
+        const float Hi = Species.AggroDepthMax > 0.f ? Species.AggroDepthMax : TNumericLimits<float>::Max();
+        bPlayerInBand = PlayerDepth >= Lo && PlayerDepth <= Hi;
+    }
+
+    const float HomeToHead = FVector::Dist(HomeLocation, Head);
+    const float Leash = Species.WanderRadius * Species.LeashMultiplier + Species.AggroRange * 0.5f;
+    const bool bHunter = Species.Temperament == EFishTemperament::Hunter;
+    const float Size = GetFishRadius();
+
+    auto Away = [&]() { return FVector(-DirToHead.X, -DirToHead.Y, -DirToHead.Z * 0.4f).GetSafeNormal(); };
+
+    switch (HState)
+    {
+    case EHostileState::Patrol:
+    {
+        const bool bCanSee = bPlayerInBand && Dist < Species.AggroRange;
+        // A patroller only defends its patch; a hunter comes from anywhere
+        const bool bInTerritory = bHunter || HomeToHead < Leash;
+        if (bCanSee && bInTerritory && BiteCooldown <= 0.f)
+        {
+            HState = EHostileState::Warn;
+            HStateTimer = Species.WarnSeconds;
+        }
+        return FVector::ZeroVector;
+    }
+    case EHostileState::Warn:
+    {
+        Registry->ReportThreat(Species.GetLabel());
+        if (!bPlayerInBand || Dist > Species.LoseInterestRange)
+        {
+            HState = EHostileState::Patrol;
+            bHasTarget = false;
+            return FVector::ZeroVector;
+        }
+        if (HStateTimer <= 0.f)
+        {
+            HState = EHostileState::Charge;
+            HStateTimer = 12.f;       // a charge lasts at most this long
+        }
+        // Turn to face the diver and creep in slowly: the player's cue to back off or surface
+        return DirToHead * Species.MaxSpeed * 0.2f;
+    }
+    case EHostileState::Charge:
+    {
+        Registry->ReportThreat(Species.GetLabel());
+        const bool bLost = !bPlayerInBand || Dist > Species.LoseInterestRange || HStateTimer <= 0.f;
+        const bool bOverstretched = !bHunter && HomeToHead > Leash * 1.6f;
+        if (bLost || bOverstretched)
+        {
+            HState = EHostileState::Retreat;
+            HStateTimer = 3.f;
+            return Away() * Species.MaxSpeed * 0.5f;
+        }
+        if (Dist < Species.BiteReach + Size)
+        {
+            Bite(Species, Location, Head);
+            HState = EHostileState::Retreat;
+            HStateTimer = Species.RetreatSeconds;
+            BiteCooldown = Species.BiteCooldownSeconds;
+            return Away() * Species.MaxSpeed;
+        }
+        // Aim a little ahead of a moving diver
+        const FVector Lead = Head + Registry->GetPlayerViewVelocity() * FMath::Clamp(Dist / FMath::Max(1.f, Species.MaxSpeed), 0.f, 0.6f);
+        return (Lead - Location).GetSafeNormal() * Species.MaxSpeed * Species.ChargeSpeedFraction;
+    }
+    case EHostileState::Retreat:
+    {
+        if (HStateTimer <= 0.f && Dist > Species.AggroRange * 0.5f)
+        {
+            HState = EHostileState::Patrol;
+            bHasTarget = false;
+            return FVector::ZeroVector;
+        }
+        // Away from the diver, bending back toward home
+        FVector Dir = Away();
+        if (!bHunter)
+        {
+            const FVector ToHome = (HomeLocation - Location).GetSafeNormal();
+            Dir = (Dir + ToHome * 0.6f).GetSafeNormal();
+        }
+        return Dir * Species.MaxSpeed * 0.8f;
+    }
+    }
+    return FVector::ZeroVector;
+}
+
+void UFishSteeringComponent::Bite(const UFishSpeciesData& Species, const FVector& Location, const FVector& HeadLoc)
+{
+    UWorld* World = GetWorld();
+    if (!World) return;
+
+    if (UBreathSubsystem* Breath = World->GetSubsystem<UBreathSubsystem>())
+    {
+        Breath->Drain(Species.BiteBreathSeconds * (UProgressionSubsystem::Get(this) ? UProgressionSubsystem::Get(this)->GetBiteMultiplier() : 1.f), FString::Printf(TEXT("%s bite"), *Species.GetLabel()));
+    }
+
+    APlayerController* PC = World->GetFirstPlayerController();
+    if (PC)
+    {
+        if (APawn* Pawn = PC->GetPawn())
+        {
+            if (USwimMovementComponent* Swim = Pawn->FindComponentByClass<USwimMovementComponent>())
+            {
+                const FVector Dir = (HeadLoc - Location).GetSafeNormal();
+                Swim->AddStrokeImpulse(Dir * Species.BiteKnockback, /*bFromHands=*/false);
+            }
+        }
+        PC->PlayDynamicForceFeedback(1.f, 0.35f, true, true, true, true);
+    }
+    UE_LOG(LogFishSteering, Log, TEXT("%s bit the diver: -%.0f s air"), *Species.GetLabel(), Species.BiteBreathSeconds);
 }
 
 // ------------------------------------------------------------------ School

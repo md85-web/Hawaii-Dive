@@ -1,6 +1,8 @@
 #include "PhotoJournalSubsystem.h"
 #include "PhotoJournalSaveGame.h"
 #include "FishSpeciesData.h"
+#include "FishBase.h"
+#include "HAL/PlatformTime.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/Engine.h"
@@ -50,6 +52,7 @@ UPhotoJournalSaveGame* UPhotoJournalSubsystem::MakeSaveObject() const
 
     Save->TotalScore = TotalScore;
     Save->PhotosTaken = PhotosTaken;
+    Save->GoalsCompleted = GoalsCompleted;
     Records.GenerateValueArray(Save->SpeciesRecords);
     Save->RecentPhotos = RecentPhotos;
     return Save;
@@ -75,7 +78,7 @@ void UPhotoJournalSubsystem::LoadJournal()
 {
     Records.Reset();
     RecentPhotos.Reset();
-    TotalScore = DiveScore = PhotosTaken = 0;
+    TotalScore = DiveScore = PhotosTaken = GoalsCompleted = 0;
 
     if (!UGameplayStatics::DoesSaveGameExist(SlotName, 0))
     {
@@ -92,6 +95,7 @@ void UPhotoJournalSubsystem::LoadJournal()
 
     TotalScore = Save->TotalScore;
     PhotosTaken = Save->PhotosTaken;
+    GoalsCompleted = Save->GoalsCompleted;
     for (const FPhotoJournalSpeciesRecord& Record : Save->SpeciesRecords)
     {
         if (Record.Species.IsValid()) Records.Add(Record.Species, Record);
@@ -152,6 +156,21 @@ void UPhotoJournalSubsystem::RecordPhoto(FPhotoResult& Result)
 
     OnPhotoRecorded.Broadcast(Result);
     if (bNew) OnSpeciesDiscovered.Broadcast(Result.Species.Get());
+}
+
+void UPhotoJournalSubsystem::AddBonus(int32 Points, const FString& Reason)
+{
+    if (Points <= 0) return;
+    TotalScore += Points;
+    DiveScore += Points;
+    UE_LOG(LogPhotoJournal, Log, TEXT("Bonus +%d (%s): dive %d, total %d"), Points, *Reason, DiveScore, TotalScore);
+    SaveJournal(/*bAsync=*/true);
+}
+
+void UPhotoJournalSubsystem::NoteGoalCompleted()
+{
+    ++GoalsCompleted;
+    SaveJournal(/*bAsync=*/true);
 }
 
 void UPhotoJournalSubsystem::SaveBestPhoto(const UFishSpeciesData* Species, UTextureRenderTarget2D* Image)
@@ -291,7 +310,7 @@ void UPhotoJournalSubsystem::ResetJournal()
     Records.Reset();
     RecentPhotos.Reset();
     PhotoCache.Reset();
-    TotalScore = DiveScore = PhotosTaken = 0;
+    TotalScore = DiveScore = PhotosTaken = GoalsCompleted = 0;
 
     UGameplayStatics::DeleteGameInSlot(SlotName, 0);
     IFileManager::Get().DeleteDirectory(*GetPhotoDirectory(), /*RequireExists=*/false, /*Tree=*/true);
@@ -383,3 +402,55 @@ static FAutoConsoleCommandWithWorld GPhotoResetCommand(
     {
         if (UPhotoJournalSubsystem* J = FindJournal(World)) { J->ResetJournal(); J->LogScore(); }
     }));
+
+
+// ---- Repeat photos ----
+
+float UPhotoJournalSubsystem::GetRepeatMultiplier(const AFishBase* Fish) const
+{
+    if (!Fish || !Fish->GetSpecies()) return 1.f;
+    const double Now = FPlatformTime::Seconds();
+    float F = 0.f;
+    if (const FFatigue* Fat = SpeciesFatigue.Find(Fish->GetSpecies()))
+    {
+        F = FMath::Max(0.f, Fat->Value - static_cast<float>((Now - Fat->Time) / FMath::Max(1.f, RepeatRecoverySeconds)));
+    }
+    float M = F <= FreePhotos ? 1.f : FMath::Max(MinRepeatMultiplier, 1.f / (1.f + RepeatFalloff * (F - FreePhotos)));
+    if (const double* Last = FishLastPhoto.Find(Fish))
+    {
+        if (Now - *Last < SameFishSeconds) M = FMath::Max(MinRepeatMultiplier, M * 0.5f);
+    }
+    return M;
+}
+
+void UPhotoJournalSubsystem::NoteRepeat(const AFishBase* Fish, float FatigueGain)
+{
+    if (!Fish || !Fish->GetSpecies()) return;
+    const double Now = FPlatformTime::Seconds();
+    FFatigue& Fat = SpeciesFatigue.FindOrAdd(Fish->GetSpecies());
+    const float Current = FMath::Max(0.f, Fat.Value - static_cast<float>((Now - Fat.Time) / FMath::Max(1.f, RepeatRecoverySeconds)));
+    Fat.Value = Current + FatigueGain;
+    Fat.Time = Now;
+    FishLastPhoto.Add(Fish, Now);
+    if (FishLastPhoto.Num() > 256)
+    {
+        for (auto It = FishLastPhoto.CreateIterator(); It; ++It)
+            if (!It.Key().IsValid() || Now - It.Value() > SameFishSeconds) It.RemoveCurrent();
+    }
+}
+
+float UPhotoJournalSubsystem::GetSceneryRepeatMultiplier(const FVector& Where) const
+{
+    const double Now = FPlatformTime::Seconds();
+    int32 Recent = 0;
+    for (const TPair<FVector, double>& S : SceneryShots)
+        if (Now - S.Value < 300.0 && FVector::DistSquared(S.Key, Where) < FMath::Square(2000.f)) ++Recent;
+    return Recent == 0 ? 1.f : FMath::Max(0.2f, 1.f / (1.f + 0.7f * Recent));
+}
+
+void UPhotoJournalSubsystem::NoteScenery(const FVector& Where)
+{
+    const double Now = FPlatformTime::Seconds();
+    SceneryShots.RemoveAll([Now](const TPair<FVector, double>& S) { return Now - S.Value > 300.0; });
+    SceneryShots.Emplace(Where, Now);
+}

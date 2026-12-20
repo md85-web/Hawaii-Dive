@@ -35,6 +35,16 @@ class WATERBASIC_API UWaterAtmosphereSubsystem : public UTickableWorldSubsystem
     GENERATED_BODY()
 
 public:
+    // Dev menu: switch the water fog off (both the height fog and the cave materials' fog)
+    // Rough water type: darker, thicker water, big swell on the surface and a current that pushes the diver about
+    // bRoughWater forces the roughest sea (Settings / dev menu); otherwise the level's own sea state is used
+    static inline bool bRoughWater = false;
+
+    // 0 calm .. 1 storm: worked out per level from how far the open water reaches from shore (ComputeSeaState)
+    static inline float SeaState = 0.f;
+
+    static inline bool bDevNoFog = false;
+
     // Game and PIE worlds only
     virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
@@ -84,6 +94,8 @@ private:
     void Ease(float DeltaTime);          // every frame
     void ApplyToFog(float HeadZ);
     void ApplyToMPC();
+    void ApplySurfaceType();
+    void ComputeSeaState();       // once per level: open-water fetch -> expected wave intensity
     void ShowDebug() const;
 
     bool GetHeadLocation(FVector& Out) const;
@@ -108,6 +120,8 @@ private:
 
     FFogValues AirFog;
     bool bStarted = false;
+    int32 AppliedSurfaceLevel = -1;     // 0 calm, 1 choppy, 2 storm
+    float AutoSeaState = 0.f;
     bool bHaveTarget = false;
     float TimeToNextUpdate = 0.f;
 

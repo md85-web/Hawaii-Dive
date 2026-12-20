@@ -1,5 +1,7 @@
 #include "DiveBoard.h"
 #include "DiveSubsystem.h"
+#include "SafariSubsystem.h"
+#include "ProgressionSubsystem.h"
 #include "PhotoJournalSubsystem.h"
 #include "FishSpeciesData.h"
 #include "Components/SceneComponent.h"
@@ -84,6 +86,10 @@ void ADiveBoard::BeginPlay()
         Dive->OnDiveEnded.AddDynamic(this, &ADiveBoard::HandleDiveEnded);
         Dive->OnDiveStateChanged.AddDynamic(this, &ADiveBoard::HandleDiveStateChanged);
     }
+    if (USafariSubsystem* Safari = World ? World->GetSubsystem<USafariSubsystem>() : nullptr)
+    {
+        Safari->OnGoalsChanged.AddDynamic(this, &ADiveBoard::HandleGoalsChanged);
+    }
     if (UPhotoJournalSubsystem* J = UPhotoJournalSubsystem::Get(this))
     {
         Journal = J;
@@ -102,6 +108,10 @@ void ADiveBoard::EndPlay(const EEndPlayReason::Type EndPlayReason)
             Dive->OnDiveEnded.RemoveDynamic(this, &ADiveBoard::HandleDiveEnded);
             Dive->OnDiveStateChanged.RemoveDynamic(this, &ADiveBoard::HandleDiveStateChanged);
         }
+        if (USafariSubsystem* Safari = World->GetSubsystem<USafariSubsystem>())
+        {
+            Safari->OnGoalsChanged.RemoveDynamic(this, &ADiveBoard::HandleGoalsChanged);
+        }
     }
     // The journal outlives the level: always unbind from it
     if (UPhotoJournalSubsystem* J = Journal.Get())
@@ -113,6 +123,7 @@ void ADiveBoard::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ADiveBoard::HandleDiveEnded(const FDiveSummary& Summary)  { Refresh(); }
 void ADiveBoard::HandleDiveStateChanged(EDiveState NewState)   { Refresh(); }
+void ADiveBoard::HandleGoalsChanged()                          { Refresh(); }
 
 void ADiveBoard::HandlePhotoRecorded(const FPhotoResult& Result)
 {
@@ -169,9 +180,20 @@ FString ADiveBoard::BuildStatusText() const
         break;
     }
 
+    if (const USafariSubsystem* Safari = World->GetSubsystem<USafariSubsystem>())
+    {
+        if (Safari->GetGoals().Num() > 0)
+        {
+            Out += FString::Printf(TEXT("\nPHOTO SAFARI  %d / %d\n%s\n"),
+                                   Safari->GetCompletedCount(), Safari->GetGoals().Num(), *Safari->BuildGoalsText());
+        }
+    }
+
     if (J)
     {
-        Out += FString::Printf(TEXT("Lifetime %d pts   %d photos"), J->GetTotalScore(), J->GetPhotosTaken());
+        const UProgressionSubsystem* Shop = UProgressionSubsystem::Get(this);
+        Out += FString::Printf(TEXT("Lifetime %d pts   %d photos   %d goals"), J->GetTotalScore(), J->GetPhotosTaken(), J->GetGoalsCompleted());
+        if (Shop) Out += FString::Printf(TEXT("\nTo spend %d pts   (menu button: Upgrades)"), Shop->GetBalance());
     }
     return Out;
 }
@@ -251,7 +273,7 @@ void ADiveBoard::Refresh()
         if (!E.Species) continue;
         const FString Rarity = RarityEnum ? RarityEnum->GetNameStringByValue(static_cast<int64>(E.Species->Rarity)) : FString();
         List += E.bDiscovered
-            ? FString::Printf(TEXT("[x] %s   best %d\n"), *E.Species->GetLabel(), E.BestScore)
+            ? FString::Printf(TEXT("[x] %s   best %d\n"), *E.Species->GetFullLabel(), E.BestScore)
             : FString::Printf(TEXT("[  ] ???   (%s)\n"), *Rarity);
     }
     GuideText->SetText(FText::FromString(List));
@@ -286,6 +308,6 @@ void ADiveBoard::Refresh()
         }
 
         Label->SetHiddenInGame(false);
-        Label->SetText(FText::FromString(E.bDiscovered && E.Species ? E.Species->GetLabel() : FString(TEXT("???"))));
+        Label->SetText(FText::FromString(E.bDiscovered && E.Species ? E.Species->GetFullLabel() : FString(TEXT("???"))));
     }
 }

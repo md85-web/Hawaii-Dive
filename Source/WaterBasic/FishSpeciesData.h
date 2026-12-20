@@ -5,6 +5,7 @@
 #include "FishSpeciesData.generated.h"
 
 class UStaticMesh;
+class USoundBase;
 
 UENUM(BlueprintType)
 enum class EFishRarity : uint8
@@ -27,6 +28,15 @@ enum class EFishHabitat : uint8
     Mud,
     Artificial,     // breakwater, piers, emergent rock
     Unknown         // deep water NOAA did not map
+};
+
+// How a species treats the diver
+UENUM(BlueprintType)
+enum class EFishTemperament : uint8
+{
+    Passive,    // swims away from a diver who comes at it fast (the default; almost everything)
+    Patrol,     // guards its home patch of reef: attacks a diver who gets close, gives up at the edge of the patch
+    Hunter      // goes after a diver in its depth band wherever they swim, until they surface or get far away
 };
 
 // "This species uses this habitat, this much"
@@ -197,6 +207,106 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Spawning", meta = (ClampMin = "0.0", Units = "cm"))
     float MinHeightAboveSeabed = 50.f;
 
+
+    // ---- Journal text (Photo Safari / field guide) ----
+
+    // Hawaiian name, written with the okina and kahako. Empty until reviewed by a Hawaiian-language speaker.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Journal")
+    FText HawaiianName;
+
+    // Short meaning or traditional use of the Hawaiian name
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Journal")
+    FText HawaiianNote;
+
+    // One English fact shown in the field guide once the species is photographed
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Journal")
+    FText FieldNote;
+
+    // Recording of the Hawaiian name being spoken. Soft pointer: loaded only when played.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Journal")
+    TSoftObjectPtr<USoundBase> NameAudio;
+
+    // ---- Rare visitors (EncounterSubsystem, planned) ----
+
+    // May appear near a diver who stays calm for a while
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Encounters")
+    bool bRareVisitor = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Encounters", meta = (ClampMin = "0.0", EditCondition = "bRareVisitor"))
+    float VisitorWeight = 1.f;
+
+    // ---- Shyness (passive fish) ----
+
+    // Inside this distance ANY approach faster than WarinessSpeed scares the fish, even a slow one. 0 = off.
+    // Rare fish get a big value, so you have to creep up on them; a diver who hovers still is never a threat.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Behavior", meta = (ClampMin = "0.0", Units = "cm"))
+    float WarinessDistance = 0.f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Behavior", meta = (ClampMin = "0.0", Units = "cm/s"))
+    float WarinessSpeed = 25.f;
+
+    // ---- Temperament: hostile fish (Patrol / Hunter) ----
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Hostile")
+    EFishTemperament Temperament = EFishTemperament::Passive;
+
+    // Notices a diver inside this distance
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Hostile", meta = (ClampMin = "0.0", Units = "cm", EditCondition = "Temperament != EFishTemperament::Passive"))
+    float AggroRange = 900.f;
+
+    // Gives up when the diver gets this far away
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Hostile", meta = (ClampMin = "0.0", Units = "cm", EditCondition = "Temperament != EFishTemperament::Passive"))
+    float LoseInterestRange = 1700.f;
+
+    // Only attacks a diver whose head is in this depth band (cm below the surface; max 0 = no limit).
+    // Surfacing above AggroDepthMin is always safe.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Hostile", meta = (ClampMin = "0.0", Units = "cm", EditCondition = "Temperament != EFishTemperament::Passive"))
+    float AggroDepthMin = 150.f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Hostile", meta = (ClampMin = "0.0", Units = "cm", EditCondition = "Temperament != EFishTemperament::Passive"))
+    float AggroDepthMax = 0.f;
+
+    // A Patrol fish chases at most this many WanderRadius away from its home before it turns back
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Hostile", meta = (ClampMin = "1.0", EditCondition = "Temperament == EFishTemperament::Patrol"))
+    float LeashMultiplier = 1.4f;
+
+    // The warning: it turns to face the diver and creeps closer this long before it charges
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Hostile", meta = (ClampMin = "0.0", Units = "s", EditCondition = "Temperament != EFishTemperament::Passive"))
+    float WarnSeconds = 1.6f;
+
+    // Charge speed as a share of MaxSpeed
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Hostile", meta = (ClampMin = "0.1", ClampMax = "1.5", EditCondition = "Temperament != EFishTemperament::Passive"))
+    float ChargeSpeedFraction = 0.85f;
+
+    // A bite lands when the fish is this close to the diver's head (plus the fish's own size)
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Hostile", meta = (ClampMin = "0.0", Units = "cm", EditCondition = "Temperament != EFishTemperament::Passive"))
+    float BiteReach = 55.f;
+
+    // What a bite costs: seconds of air, and a shove away from the fish
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Hostile", meta = (ClampMin = "0.0", Units = "s", EditCondition = "Temperament != EFishTemperament::Passive"))
+    float BiteBreathSeconds = 8.f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Hostile", meta = (ClampMin = "0.0", Units = "cm/s", EditCondition = "Temperament != EFishTemperament::Passive"))
+    float BiteKnockback = 320.f;
+
+    // After a bite it swims off for this long, and will not attack again for BiteCooldownSeconds
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Hostile", meta = (ClampMin = "0.0", Units = "s", EditCondition = "Temperament != EFishTemperament::Passive"))
+    float RetreatSeconds = 4.f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Hostile", meta = (ClampMin = "0.0", Units = "s", EditCondition = "Temperament != EFishTemperament::Passive"))
+    float BiteCooldownSeconds = 9.f;
+
+    // A photo of this fish is worth this much more (risk and reward)
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Species|Photo", meta = (ClampMin = "1.0"))
+    float DangerPhotoMultiplier = 1.f;
+
+    UFUNCTION(BlueprintPure, Category = "Species")
+    bool IsHostile() const { return Temperament != EFishTemperament::Passive; }
+
+    // "Honu - Green Sea Turtle" when a Hawaiian name is set, else the same as GetLabel()
+    UFUNCTION(BlueprintPure, Category = "Species")
+    FString GetFullLabel() const;
+
     // Random scale in [MinScale, MaxScale]; safe even if a designer swaps min and max
     UFUNCTION(BlueprintCallable, Category = "Species")
     float GetRandomScale() const;
@@ -219,6 +329,8 @@ public:
     // SpawnWeight means "share of fish", not "share of groups".
     UFUNCTION(BlueprintPure, Category = "Species|Spawning")
     float GetAverageGroupSize() const;
+
+    virtual void PostLoad() override;
 
 #if WITH_EDITOR
     // Shows up when you save the asset or run Validate Assets

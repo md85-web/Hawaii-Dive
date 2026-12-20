@@ -24,9 +24,9 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wrist Display", meta = (ClampMin = "0.5", Units = "Hz"))
     float RefreshHz = 4.f;
 
-    // Letter height. 1.4 cm reads well at arm's length in the headset.
+    // Letter height (never drawn smaller than 2 cm: kids need big letters)
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wrist Display", meta = (ClampMin = "0.2", Units = "cm"))
-    float TextSize = 1.4f;
+    float TextSize = 2.2f;
 
     // How long the end-of-dive summary stays up
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wrist Display", meta = (ClampMin = "0.0", Units = "s"))
