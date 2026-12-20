@@ -85,3 +85,13 @@ Commit before large asset edits so they can be rolled back. Save assets in the e
 - Binary assets use **Git LFS** (`.uasset .umap .fbx .obj .glb .gltf .wav`...). Run `git lfs status` before committing big changes.
 - Commit messages are short and lowercase (e.g. `add advanced swimming and gearshop`).
 - Don't force-push `main`.
+
+## Deep cave (Site E, `L_Site_E_Cave`)
+
+- Rock is generated offline (Python SDF + marching cubes), not by PCG. Scripts and meshes live in the gitignored
+  `Saved/ClaudeScripts/cave/`: `src/gen_cave_v4.py` (generator, v4), `mesh_v5/` (current meshes + `cave_layout.json`,
+  goes to -1313 m), `update_v5.py` (imports chunks, places sockets/props in the level; destroys `Cave`-tagged actors on rerun).
+- The v5 generator script itself is not on disk. Its grid was too small in places, so a few rooms were clipped flat
+  (open walls into the void). `caps/caps.py` finds those planar holes and seals them with rock domes →
+  `SM_Cave_caps` (actor `SM_Cave_caps`, folder Cave/Rock). If `update_v5.py` is rerun, re-place `SM_Cave_caps` afterwards.
+- All cave meshes use the unlit `M_CaveRock` (vertex colour = AO, alpha = daylight) and spawn at the mouth (28600, 34600, 0).
