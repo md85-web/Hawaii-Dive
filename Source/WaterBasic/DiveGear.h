@@ -15,6 +15,24 @@ class UProgressionSubsystem;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 
+// Where gear hangs on the body, as offsets from the chest strap (which is 30 cm under the eyes at reference height).
+// A usual VR layout: camera on the chest, flashlight on the left hip, scooter on the right hip, supply slots on the thighs.
+namespace DiveGearLayout
+{
+    inline const FVector TorchClip(-4.f, -26.f, -30.f);     // left hip
+    inline const FVector ScooterClip(-4.f, 26.f, -30.f);    // right hip
+    inline const FVector CarrySlotRight(2.f, 16.f, -52.f);  // front of the right thigh
+    inline const FVector CarrySlotLeft(2.f, -16.f, -52.f);  // front of the left thigh
+
+    // Heights follow the player's size (children, seated players). The spread across the body shrinks much less,
+    // so the clips never bunch up together under the chin.
+    inline FVector ScaleClip(const FVector& Offset, float Scale)
+    {
+        const float Across = FMath::Max(Scale, 0.85f);
+        return FVector(Offset.X * Across, Offset.Y * Across, Offset.Z * Scale);
+    }
+}
+
 // A small thing clipped to the diver that a hand can take, use with the trigger, and let go of.
 // Letting go always puts it back on its clip, so nothing gets lost in a dark cave.
 UCLASS()
@@ -89,7 +107,6 @@ public:
     virtual void Use(EControllerHand Hand) override { bOn = !bOn; }
     bool IsOn() const { return bOn; }
     void Toggle() { bOn = !bOn; }
-    void SetOn(bool bInOn) { bOn = bInOn; }
     // 0 = stock light, 1 = dive light upgrade, 2 = spotlight (replaces the light): model and colour follow
     void SetTier(int32 InTier);
     int32 GetTier() const { return Tier; }
@@ -232,8 +249,8 @@ public:
     void Setup(USceneComponent* InAnchor);
     // Slots, slot marks and clips shrink with the holsters (AVRSwimPawn::GetHolsterScale). Called every frame by the pawn.
     void SetHolsterScale(float Scale);
-    // Lowest clip point on the strap (scooter, right thigh), used to keep reach points above the floor
-    static constexpr float LowestClipOffsetZ = -40.f;
+    // Lowest clip point on the strap (the thigh supply slots), used to keep reach points above the floor
+    static constexpr float LowestClipOffsetZ = -52.f;
 
     bool TryGrab(USceneComponent* Hand, USceneComponent* Aim);
     bool TryRelease(const USceneComponent* Hand);
@@ -248,9 +265,9 @@ public:
     void DropSlot(int32 Slot);
 
     void ToggleTorch();
-    bool IsTorchOn() const;
-    // The menu switches the light off while it is open (the beam glares on the panel) and back on when it closes
-    void SetTorchOn(bool bOn);
+    // The menu holds the light dark while it is open (the beam glares on the panel). The torch keeps its own on/off
+    // state and its trigger does nothing meanwhile (menu buttons are pressed with the trigger), so it comes back as it was.
+    void SetTorchSuppressed(bool bSuppressed) { bTorchSuppressed = bSuppressed; }
     // Where the flashlight beam is, false when it is off
     bool GetTorchBeam(FVector& Position, FVector& Direction) const;
     void UseSlot(int32 Slot);
@@ -266,6 +283,8 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<ADiveFlashlight> Torch;
+
+    bool bTorchSuppressed = false;   // a menu is open: the light stays dark
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<ASupplyItem>> Items;     // carried, held and dropped items

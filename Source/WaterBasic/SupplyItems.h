@@ -29,7 +29,7 @@ namespace SupplyItems
     inline const FName Harpoon(TEXT("Harpoon"));
     inline const FName MedKit(TEXT("MedKit"));
 
-    // Carry slots: one on each hip
+    // Carry slots: one on the front of each thigh (DiveGearLayout in DiveGear.h)
     constexpr int32 NumCarrySlots = 2;
 
     inline const TArray<FSupplyItem>& All()

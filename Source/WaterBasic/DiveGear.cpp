@@ -119,7 +119,7 @@ void AHandItem::SetClipScale(float Scale)
     // Only while it hangs on its clip; a held or floating item is left where it is
     if (!HeldBy.IsValid() && A && GetRootComponent() && GetRootComponent()->GetAttachParent() == A)
     {
-        SetActorRelativeLocation(ClipOffset * ClipScale);
+        SetActorRelativeLocation(DiveGearLayout::ScaleClip(ClipOffset, ClipScale));
     }
 }
 
@@ -145,7 +145,7 @@ void AHandItem::Release()
     if (USceneComponent* A = Anchor.Get())
     {
         AttachToComponent(A, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-        SetActorRelativeLocation(ClipOffset * ClipScale);
+        SetActorRelativeLocation(DiveGearLayout::ScaleClip(ClipOffset, ClipScale));
     }
 }
 
@@ -644,7 +644,7 @@ void UDiveGearComponent::Setup(USceneComponent* InAnchor)
         Torch = GetWorld()->SpawnActor<ADiveFlashlight>(Params);
         if (Torch)
         {
-            Torch->SetClip(InAnchor, FVector(2.f, -19.f, 2.f));
+            Torch->SetClip(InAnchor, DiveGearLayout::TorchClip);
             Torch->SetClipScale(HolsterScale);
         }
     }
@@ -654,7 +654,7 @@ void UDiveGearComponent::Setup(USceneComponent* InAnchor)
         UStaticMeshComponent* Mark = NewObject<UStaticMeshComponent>(GetOwner());
         Mark->SetupAttachment(InAnchor);
         Mark->SetStaticMesh(Cube);
-        Mark->SetRelativeLocation(SlotOffset(i) * HolsterScale);
+        Mark->SetRelativeLocation(DiveGearLayout::ScaleClip(SlotOffset(i), HolsterScale));
         Mark->SetRelativeScale3D(FVector(0.035f));
         Mark->SetCollisionProfileName(TEXT("NoCollision"));
         Mark->SetCastShadow(false);
@@ -675,7 +675,7 @@ void UDiveGearComponent::SetHolsterScale(float Scale)
 
     for (int32 i = 0; i < SlotMarks.Num(); ++i)
     {
-        if (SlotMarks[i]) SlotMarks[i]->SetRelativeLocation(SlotOffset(i) * Scale);
+        if (SlotMarks[i]) SlotMarks[i]->SetRelativeLocation(DiveGearLayout::ScaleClip(SlotOffset(i), Scale));
     }
     if (Torch) Torch->SetClipScale(Scale);
     if (Scooter) Scooter->SetClipScale(Scale);
@@ -721,7 +721,7 @@ void UDiveGearComponent::UpdateEquipment()
         Scooter = GetWorld()->SpawnActor<ADiveScooter>(Params);
         if (Scooter)
         {
-            Scooter->SetClip(A, FVector(-2.f, 34.f, -40.f));   // equipment slot: right thigh
+            Scooter->SetClip(A, DiveGearLayout::ScooterClip);   // equipment slot: right hip
             Scooter->SetClipScale(HolsterScale);
         }
     }
@@ -741,14 +741,14 @@ ASupplyItem* UDiveGearComponent::SpawnItem(FName ItemId)
 
 FVector UDiveGearComponent::SlotOffset(int32 Slot)
 {
-    // Relative to the chest strap (30 cm under the eyes at reference height; scaled by HolsterScale at use): X forward, Y right, Z up. Right hip, left hip.
-    return FVector(0.f, Slot == 0 ? 23.f : -23.f, -30.f);
+    // Relative to the chest strap (full size; DiveGearLayout::ScaleClip at use): X forward, Y right, Z up. Right thigh, left thigh.
+    return Slot == 0 ? DiveGearLayout::CarrySlotRight : DiveGearLayout::CarrySlotLeft;
 }
 
 FVector UDiveGearComponent::SlotLocation(int32 Slot) const
 {
     const USceneComponent* A = Anchor.Get();
-    return A ? A->GetComponentTransform().TransformPosition(SlotOffset(Slot) * HolsterScale) : FVector::ZeroVector;
+    return A ? A->GetComponentTransform().TransformPosition(DiveGearLayout::ScaleClip(SlotOffset(Slot), HolsterScale)) : FVector::ZeroVector;
 }
 
 bool UDiveGearComponent::IsSlotReachable(int32 Slot) const
@@ -920,6 +920,7 @@ bool UDiveGearComponent::TryUse(const USceneComponent* Hand, EControllerHand Han
 {
     AHandItem* Held = HeldIn(Hand);
     if (!Held) return false;
+    if (bTorchSuppressed && Held == Torch) return true;   // pressing menu buttons must not switch the light
     Held->Use(HandId);
     return true;
 }
@@ -961,8 +962,6 @@ void UDiveGearComponent::UseSlot(int32 Slot)
 }
 
 void UDiveGearComponent::ToggleTorch() { if (Torch) Torch->Toggle(); }
-bool UDiveGearComponent::IsTorchOn() const { return Torch && Torch->IsOn(); }
-void UDiveGearComponent::SetTorchOn(bool bOn) { if (Torch) Torch->SetOn(bOn); }
 
 void UDiveGearComponent::RestockShop()
 {
@@ -1008,7 +1007,7 @@ void UDiveGearComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 
 bool UDiveGearComponent::GetTorchBeam(FVector& Position, FVector& Direction) const
 {
-    if (!Torch || !Torch->IsOn()) return false;
+    if (!Torch || !Torch->IsOn() || bTorchSuppressed) return false;
     Position = Torch->GetActorLocation();
     Direction = Torch->GetActorForwardVector();
     return true;
@@ -1034,7 +1033,7 @@ void UDiveGearComponent::UpdateCaveLight()
     auto Num = [this](const TCHAR* Name, float V) { UKismetMaterialLibrary::SetScalarParameterValue(this, CaveLight, Name, V); };
 
     float TorchPower = 0.f;
-    if (Torch && Torch->IsOn())
+    if (Torch && Torch->IsOn() && !bTorchSuppressed)
     {
         Vec(TEXT("TorchPos"), Torch->GetActorLocation());
         Vec(TEXT("TorchDir"), Torch->GetActorForwardVector());

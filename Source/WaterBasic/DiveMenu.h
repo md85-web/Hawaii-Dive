@@ -15,7 +15,8 @@ class UPointLightComponent;
 // Pages: Main, Upgrades (six branch tabs, short tab names), My Gear, Journal, Settings (Easy / Standard swimming), Dev tools (testing builds).
 // Upgrade boxes are green when you can buy them, grey when you cannot, gold when maxed. Every sub page has the same Back button, top right.
 // It faces +X (back toward the visitor) and is attached to the pawn, so it swims along with you.
-// While it is open the diver's torch is off (its beam glared on the panel) and comes back on when it closes. Deep down,
+// While it is open the diver's torch stays dark, whatever its trigger does (its beam glared on the panel), and comes back
+// as it was when the menu closes. Deep down,
 // where no daylight reaches, the menu brings its own soft, unshadowed light so the panel stays readable.
 UCLASS()
 class WATERBASIC_API ADiveMenu : public AActor
@@ -94,7 +95,6 @@ private:
     TObjectPtr<UPointLightComponent> DarkLight;
 
     FTimerHandle DarkLightTimer;
-    bool bTorchWasOn = false;   // the torch was on when the menu opened, so it goes back on when it closes
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> CubeMesh;

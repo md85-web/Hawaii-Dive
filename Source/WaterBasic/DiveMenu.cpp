@@ -148,8 +148,7 @@ void ADiveMenu::BeginPlay()
     {
         if (UDiveGearComponent* Gear = MenuOwner->FindComponentByClass<UDiveGearComponent>())
         {
-            bTorchWasOn = Gear->IsTorchOn();
-            Gear->SetTorchOn(false);
+            Gear->SetTorchSuppressed(true);
         }
     }
     UpdateDarkLight();
@@ -159,13 +158,10 @@ void ADiveMenu::BeginPlay()
 void ADiveMenu::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     GetWorldTimerManager().ClearTimer(DarkLightTimer);
-    if (bTorchWasOn)
+    const AActor* MenuOwner = GetOwner();
+    if (UDiveGearComponent* Gear = IsValid(MenuOwner) ? MenuOwner->FindComponentByClass<UDiveGearComponent>() : nullptr)
     {
-        const AActor* MenuOwner = GetOwner();
-        if (UDiveGearComponent* Gear = IsValid(MenuOwner) ? MenuOwner->FindComponentByClass<UDiveGearComponent>() : nullptr)
-        {
-            Gear->SetTorchOn(true);
-        }
+        Gear->SetTorchSuppressed(false);
     }
     Super::EndPlay(EndPlayReason);
 }
