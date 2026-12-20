@@ -961,6 +961,8 @@ void UDiveGearComponent::UseSlot(int32 Slot)
 }
 
 void UDiveGearComponent::ToggleTorch() { if (Torch) Torch->Toggle(); }
+bool UDiveGearComponent::IsTorchOn() const { return Torch && Torch->IsOn(); }
+void UDiveGearComponent::SetTorchOn(bool bOn) { if (Torch) Torch->SetOn(bOn); }
 
 void UDiveGearComponent::RestockShop()
 {

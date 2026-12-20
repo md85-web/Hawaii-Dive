@@ -89,6 +89,7 @@ public:
     virtual void Use(EControllerHand Hand) override { bOn = !bOn; }
     bool IsOn() const { return bOn; }
     void Toggle() { bOn = !bOn; }
+    void SetOn(bool bInOn) { bOn = bInOn; }
     // 0 = stock light, 1 = dive light upgrade, 2 = spotlight (replaces the light): model and colour follow
     void SetTier(int32 InTier);
     int32 GetTier() const { return Tier; }
@@ -247,6 +248,9 @@ public:
     void DropSlot(int32 Slot);
 
     void ToggleTorch();
+    bool IsTorchOn() const;
+    // The menu switches the light off while it is open (the beam glares on the panel) and back on when it closes
+    void SetTorchOn(bool bOn);
     // Where the flashlight beam is, false when it is off
     bool GetTorchBeam(FVector& Position, FVector& Direction) const;
     void UseSlot(int32 Slot);

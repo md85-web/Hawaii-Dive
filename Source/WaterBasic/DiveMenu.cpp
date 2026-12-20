@@ -19,6 +19,8 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
 #include "TimerManager.h"
+#include "ZoneSubsystem.h"
+#include "Components/PointLightComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace DiveMenuLook   // named, not anonymous: unity builds merge .cpp files, and a bare namespace leaks Margin/PanelColor into DiveSiteBoard.cpp
@@ -118,6 +120,21 @@ ADiveMenu::ADiveMenu()
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> ShapeMat(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
     if (CubeAsset.Succeeded()) CubeMesh = CubeAsset.Object;
     if (ShapeMat.Succeeded()) ColorMaterial = ShapeMat.Object;
+
+    // Sits between the panel and the visitor's eyes. No inverse-square falloff and a wide radius, so the
+    // middle of the panel is not much brighter than its edges. Off (hidden) until the water is deep enough.
+    DarkLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("DarkLight"));
+    DarkLight->SetupAttachment(Root);
+    DarkLight->SetRelativeLocation(FVector(65.f, 0.f, 0.f));
+    DarkLight->SetMobility(EComponentMobility::Movable);
+    DarkLight->bUseInverseSquaredFalloff = false;
+    DarkLight->LightFalloffExponent = 1.f;
+    DarkLight->IntensityUnits = ELightUnits::Unitless;
+    DarkLight->SetAttenuationRadius(260.f);
+    DarkLight->SetCastShadows(false);
+    DarkLight->SetLightColor(FLinearColor(1.f, 0.97f, 0.92f));
+    DarkLight->SetIntensity(0.f);
+    DarkLight->SetVisibility(false);
 }
 
 void ADiveMenu::BeginPlay()
@@ -125,6 +142,46 @@ void ADiveMenu::BeginPlay()
     using namespace DiveMenuLook;
     Super::BeginPlay();
     BuildPage();
+
+    // The torch beam glares on the panel: switch it off while the menu is open
+    if (const AActor* MenuOwner = GetOwner())
+    {
+        if (UDiveGearComponent* Gear = MenuOwner->FindComponentByClass<UDiveGearComponent>())
+        {
+            bTorchWasOn = Gear->IsTorchOn();
+            Gear->SetTorchOn(false);
+        }
+    }
+    UpdateDarkLight();
+    GetWorldTimerManager().SetTimer(DarkLightTimer, this, &ADiveMenu::UpdateDarkLight, 0.5f, true);
+}
+
+void ADiveMenu::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    GetWorldTimerManager().ClearTimer(DarkLightTimer);
+    if (bTorchWasOn)
+    {
+        const AActor* MenuOwner = GetOwner();
+        if (UDiveGearComponent* Gear = IsValid(MenuOwner) ? MenuOwner->FindComponentByClass<UDiveGearComponent>() : nullptr)
+        {
+            Gear->SetTorchOn(true);
+        }
+    }
+    Super::EndPlay(EndPlayReason);
+}
+
+void ADiveMenu::UpdateDarkLight()
+{
+    if (!DarkLight) return;
+    float Depth = 0.f;
+    if (const UZoneSubsystem* Zones = GetWorld() ? GetWorld()->GetSubsystem<UZoneSubsystem>() : nullptr)
+    {
+        FWaterSample Sample;
+        if (Zones->QueryWater(GetActorLocation(), Sample)) Depth = Sample.DepthCm;
+    }
+    const float Dark = FMath::Clamp((Depth - DarkLightStartDepth) / FMath::Max(DarkLightFullDepth - DarkLightStartDepth, 1.f), 0.f, 1.f);
+    DarkLight->SetIntensity(DarkLightIntensity * Dark);
+    DarkLight->SetVisibility(Dark > 0.f);
 }
 
 void ADiveMenu::BuildPage()
