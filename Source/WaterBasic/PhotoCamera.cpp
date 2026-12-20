@@ -4,6 +4,7 @@
 #include "PhotoJournalSubsystem.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/StaticMesh.h"
@@ -98,13 +99,25 @@ APhotoCamera::APhotoCamera()
     FrameLeft = MakeBar(TEXT("FrameLeft"));
     FrameRight = MakeBar(TEXT("FrameRight"));
     FramePost = MakeBar(TEXT("FramePost"));
+
+    // Dark backing plate for the film count on the rear face (the digits themselves are made in BeginPlay)
+    FilmPlate = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FilmPlate"));
+    FilmPlate->SetupAttachment(Root);
+    FilmPlate->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    FilmPlate->SetGenerateOverlapEvents(false);
+    FilmPlate->SetCastShadow(false);
+    if (CubeAsset.Succeeded()) FilmPlate->SetStaticMesh(CubeAsset.Object);
+    if (ShapeMat.Succeeded()) FilmPlate->SetMaterial(0, ShapeMat.Object);
+
     LayoutFrameFinder();
+    LayoutFilmCounter();
 }
 
 void APhotoCamera::OnConstruction(const FTransform& Transform)
 {
     Super::OnConstruction(Transform);
     LayoutFrameFinder();
+    LayoutFilmCounter();
 }
 
 void APhotoCamera::LayoutFrameFinder()
@@ -130,10 +143,68 @@ void APhotoCamera::LayoutFrameFinder()
     FramePost->SetRelativeScale3D(FVector(1.f, 1.f, PostLen) / 100.f);
 }
 
+void APhotoCamera::LayoutFilmCounter()
+{
+    if (FilmPlate)
+    {
+        // Cube is 100 cm, so scale = cm / 100. Thin slab just behind the digits, lying on the rear face (plane of YZ).
+        const float Thickness = 0.1f;
+        FilmPlate->SetRelativeLocation(FilmCounterOffset + FVector(Thickness, 0.f, 0.f));
+        FilmPlate->SetRelativeScale3D(FVector(Thickness, FilmPlateSize.X, FilmPlateSize.Y) / 100.f);
+    }
+    if (FilmText)
+    {
+        FilmText->SetRelativeLocation(FilmCounterOffset);
+        FilmText->SetWorldSize(FilmDigitSize);
+    }
+}
+
+void APhotoCamera::RefreshFilmCounter()
+{
+    if (!FilmText || !Lens) return;
+
+    // Only touch the text when the number changes (shot, hold, release, reload)
+    const int32 Film = Lens->GetFilmRemaining();     // -1 = unlimited
+    if (Film == ShownFilm) return;
+    ShownFilm = Film;
+
+    FColor Color(140, 230, 255);                     // soft cyan
+    if (Film == 0) Color = FColor(255, 90, 70);      // red: empty
+    else if (Film > 0 && Film <= 5) Color = FColor(255, 170, 90);   // amber: nearly out
+
+    FilmText->SetText(FText::FromString(Film < 0 ? FString(TEXT("--")) : FString::FromInt(Film)));
+    FilmText->SetTextRenderColor(Color);
+}
+
 void APhotoCamera::BeginPlay()
 {
     Super::BeginPlay();
     LayoutFrameFinder();
+
+    // The film count on the rear face (-X, the side the diver looks at). Made before SetupViewfinder so the
+    // capture hides it too: the frame-finder shot is taken from behind the camera.
+    if (!FilmText)
+    {
+        FilmText = NewObject<UTextRenderComponent>(this);
+        FilmText->SetupAttachment(Root);
+        FilmText->SetRelativeRotation(FRotator(0.f, 180.f, 0.f));   // text reads from behind, facing -X
+        FilmText->SetHorizontalAlignment(EHTA_Center);
+        FilmText->SetVerticalAlignment(EVRTA_TextCenter);
+        FilmText->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        FilmText->SetGenerateOverlapEvents(false);
+        FilmText->SetCastShadow(false);
+        FilmText->RegisterComponent();
+    }
+    LayoutFilmCounter();
+    if (FilmPlate)
+    {
+        if (UMaterialInstanceDynamic* MID = FilmPlate->CreateAndSetMaterialInstanceDynamic(0))
+        {
+            MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.02f, 0.03f, 0.04f));
+        }
+    }
+    ShownFilm = -2;
+    RefreshFilmCounter();
     for (UStaticMeshComponent* Bar : { FrameTop.Get(), FrameBottom.Get(), FrameLeft.Get(), FrameRight.Get(), FramePost.Get() })
     {
         if (!Bar) continue;
@@ -224,6 +295,7 @@ void APhotoCamera::StopLiveViewfinder()
 
 void APhotoCamera::HandleShutter(const FPhotoResult& Result)
 {
+    RefreshFilmCounter();               // the shot used a frame (or the roll is empty now)
     if (Result.bOutOfFilm) return;      // nothing was taken: keep the live view
 
     // Freeze the screen on the photo, then go back to live if it's still in a hand.
@@ -283,6 +355,7 @@ void APhotoCamera::SetState(EPhotoCameraState NewState)
 {
     State = NewState;
     HeldBy = nullptr;
+    RefreshFilmCounter();   // a dive may have reloaded the roll while it was clipped on
 
     // The aiming cone and the live viewfinder only mean something while you're holding it
     if (Lens) Lens->SetShowDebugCone(NewState == EPhotoCameraState::Held);

@@ -111,6 +111,18 @@ void AHandItem::SetClip(USceneComponent* InAnchor, const FVector& InOffset)
     Release();
 }
 
+// Only the clip point moves: the item's own mesh keeps its size, so nothing visibly shrinks
+void AHandItem::SetClipScale(float Scale)
+{
+    ClipScale = Scale;
+    USceneComponent* A = Anchor.Get();
+    // Only while it hangs on its clip; a held or floating item is left where it is
+    if (!HeldBy.IsValid() && A && GetRootComponent() && GetRootComponent()->GetAttachParent() == A)
+    {
+        SetActorRelativeLocation(ClipOffset * ClipScale);
+    }
+}
+
 bool AHandItem::CanBeGrabbedBy(const USceneComponent* Hand) const
 {
     return Hand && !IsHidden() && !HeldBy.IsValid()
@@ -133,7 +145,7 @@ void AHandItem::Release()
     if (USceneComponent* A = Anchor.Get())
     {
         AttachToComponent(A, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-        SetActorRelativeLocation(ClipOffset);
+        SetActorRelativeLocation(ClipOffset * ClipScale);
     }
 }
 
@@ -630,7 +642,11 @@ void UDiveGearComponent::Setup(USceneComponent* InAnchor)
     {
         CaveLight = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/Levels/Cave/MPC_CaveLight.MPC_CaveLight"));
         Torch = GetWorld()->SpawnActor<ADiveFlashlight>(Params);
-        if (Torch) Torch->SetClip(InAnchor, FVector(2.f, -19.f, 2.f));
+        if (Torch)
+        {
+            Torch->SetClip(InAnchor, FVector(2.f, -19.f, 2.f));
+            Torch->SetClipScale(HolsterScale);
+        }
     }
     UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
     for (int32 i = 0; i < SupplyItems::NumCarrySlots; ++i)
@@ -638,7 +654,7 @@ void UDiveGearComponent::Setup(USceneComponent* InAnchor)
         UStaticMeshComponent* Mark = NewObject<UStaticMeshComponent>(GetOwner());
         Mark->SetupAttachment(InAnchor);
         Mark->SetStaticMesh(Cube);
-        Mark->SetRelativeLocation(SlotOffset(i));
+        Mark->SetRelativeLocation(SlotOffset(i) * HolsterScale);
         Mark->SetRelativeScale3D(FVector(0.035f));
         Mark->SetCollisionProfileName(TEXT("NoCollision"));
         Mark->SetCastShadow(false);
@@ -649,6 +665,24 @@ void UDiveGearComponent::Setup(USceneComponent* InAnchor)
     // Equipment and whatever was in the carry slots come with you between levels
     UpdateEquipment();
     SpawnCarried();
+}
+
+void UDiveGearComponent::SetHolsterScale(float Scale)
+{
+    // Skip when nothing changed, so a settled holster costs nothing per frame
+    if (FMath::IsNearlyEqual(Scale, HolsterScale, 0.0005f)) return;
+    HolsterScale = Scale;
+
+    for (int32 i = 0; i < SlotMarks.Num(); ++i)
+    {
+        if (SlotMarks[i]) SlotMarks[i]->SetRelativeLocation(SlotOffset(i) * Scale);
+    }
+    if (Torch) Torch->SetClipScale(Scale);
+    if (Scooter) Scooter->SetClipScale(Scale);
+    for (ASupplyItem* Item : Items)
+    {
+        if (IsValid(Item)) Item->SetClipScale(Scale);
+    }
 }
 
 // Puts an item actor in every open, filled carry slot that doesn't have one yet
@@ -685,7 +719,11 @@ void UDiveGearComponent::UpdateEquipment()
     if (bScooter && !Scooter)
     {
         Scooter = GetWorld()->SpawnActor<ADiveScooter>(Params);
-        if (Scooter) Scooter->SetClip(A, FVector(-2.f, 34.f, -40.f));   // equipment slot: right thigh
+        if (Scooter)
+        {
+            Scooter->SetClip(A, FVector(-2.f, 34.f, -40.f));   // equipment slot: right thigh
+            Scooter->SetClipScale(HolsterScale);
+        }
     }
     else if (!bScooter && Scooter) { Scooter->Destroy(); Scooter = nullptr; }
 
@@ -703,14 +741,14 @@ ASupplyItem* UDiveGearComponent::SpawnItem(FName ItemId)
 
 FVector UDiveGearComponent::SlotOffset(int32 Slot)
 {
-    // Relative to the chest strap (35 cm under the eyes): X forward, Y right, Z up. Right hip, left hip.
+    // Relative to the chest strap (30 cm under the eyes at reference height; scaled by HolsterScale at use): X forward, Y right, Z up. Right hip, left hip.
     return FVector(0.f, Slot == 0 ? 23.f : -23.f, -30.f);
 }
 
 FVector UDiveGearComponent::SlotLocation(int32 Slot) const
 {
     const USceneComponent* A = Anchor.Get();
-    return A ? A->GetComponentTransform().TransformPosition(SlotOffset(Slot)) : FVector::ZeroVector;
+    return A ? A->GetComponentTransform().TransformPosition(SlotOffset(Slot) * HolsterScale) : FVector::ZeroVector;
 }
 
 bool UDiveGearComponent::IsSlotReachable(int32 Slot) const
@@ -743,6 +781,7 @@ void UDiveGearComponent::Stow(ASupplyItem* Item, int32 Slot)
     Item->bFresh = Item->bDropped = Item->bOnShelf = false;
     Progress->SetSlotItem(Slot, Item->ItemId);
     Item->SetClip(Anchor.Get(), SlotOffset(Slot));
+    Item->SetClipScale(HolsterScale);
 }
 
 void UDiveGearComponent::SpawnShop()

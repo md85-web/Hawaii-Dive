@@ -18,10 +18,9 @@ class UVRComfortComponent;
 class UWaterSoundscape;
 class APhotoCamera;
 class UPhotoCameraSettings;
-class UDiveWristDisplay;
-class UWristWatch;
+class UDiveWatch;
+class UExhaleBubbles;
 class UHandTouchPad;
-class UWristCompass;
 class UDiveGearComponent;
 class ADiveMenu;
 class UMotionControllerComponent;
@@ -60,10 +59,22 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Photo")
     TObjectPtr<USceneComponent> CameraHolster;
 
-    // Where the chest strap sits relative to the eyes: X = forward (along where you're facing),
+    // Where the chest strap sits relative to the eyes at reference height: X = forward (along where you're facing),
     // Y = right, Z = up. Follows the head's turn left/right, but not looking up/down or tilting.
+    // Scaled by GetHolsterScale() so short players, children and seated players get holsters in reach.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo")
-    FVector HolsterChestOffset = FVector(12.f, 0.f, -35.f);
+    FVector HolsterChestOffset = FVector(12.f, 0.f, -30.f);
+
+    // Eye height above the floor at which the holsters are full size
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo")
+    float ReferenceEyeHeightCm = 160.f;
+
+    // The smallest the holsters, slots and clips get (short players, children, lying down)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo", meta = (ClampMin = "0.1", ClampMax = "1.0"))
+    float MinHolsterScale = 0.55f;
+
+    // Current holster scale, 1 = full size. Gear slots, slot marks and clips use it too.
+    float GetHolsterScale() const { return HolsterScale; }
 
     // Which camera to spawn. A Blueprint child of APhotoCamera can swap in a real mesh.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Photo")
@@ -74,17 +85,16 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Photo")
     TObjectPtr<UPhotoCameraSettings> PhotoCameraSettings;
 
-    // EX 18: live dive readout on the left wrist (time, depth, film, score, species). Left trigger shows/hides it.
-    // Move or rotate it here (in BP_VRSwimPawn) so it sits where you naturally glance.
+    // The dive watch on the left wrist: health and air rings, and a screen with three modes (money, surface,
+    // fish finder). Touch the crown with a fingertip of the right hand to change mode; touch the face in fish finder
+    // mode to pick another fish. The left trigger (empty hand) changes mode too. Replaces the floating wrist text,
+    // the right-wrist watch and the compass.
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dive")
-    TObjectPtr<UDiveWristDisplay> WristDisplay;
+    TObjectPtr<UDiveWatch> Watch;
 
-    // Right-wrist watch (depth, air, scooter, danger) and the left-wrist compass (Skill Tree unlock)
+    // Exhale bubbles for divers with an air tank (fewer with a rebreather)
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dive")
-    TObjectPtr<UWristWatch> Watch;
-
-    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dive")
-    TObjectPtr<UWristCompass> Compass;
+    TObjectPtr<UExhaleBubbles> ExhaleBubbles;
 
     // The camera spawned at BeginPlay
     UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Photo")
@@ -291,6 +301,14 @@ private:
 
     // Moves the chest strap under the headset
     void UpdateCameraHolster();
+    // Smooths HolsterScale toward the head's recent height above the floor
+    void UpdateHolsterScale(float DeltaSeconds);
+    // Feeds the right index fingertip to the watch so touching the crown or face works
+    void UpdateWatchTouch();
+    float HolsterScale = 1.f;
+    float RecentHeadMax = 0.f;     // highest head height lately (cm above the floor); falls slowly once it stops rising
+    float RecentHeadHold = 0.f;    // seconds left before RecentHeadMax starts to fall, so a crouch or look down doesn't shrink the holsters
+    bool bHolsterScaleReady = false;
     static EControllerHand ToControllerHand(EHandSide Side);
 
     void Announce(const TCHAR* Message, const FColor& Color) const;

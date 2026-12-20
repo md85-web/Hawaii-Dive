@@ -67,7 +67,7 @@ struct FUpgradeInfo
     UPROPERTY(BlueprintReadOnly, Category = "Progression") EUpgrade Upgrade = EUpgrade::SwimSpeed;
     UPROPERTY(BlueprintReadOnly, Category = "Progression") FName Id;
     UPROPERTY(BlueprintReadOnly, Category = "Progression") EUpgradeBranch Branch = EUpgradeBranch::Swim;
-    // Kid-friendly name ("Zoomy Kicks") and one-line description
+    // Player-facing name (e.g. "Strong Kicks") and one-line description
     UPROPERTY(BlueprintReadOnly, Category = "Progression") FText Name;
     UPROPERTY(BlueprintReadOnly, Category = "Progression") FText Description;
     UPROPERTY(BlueprintReadOnly, Category = "Progression") int32 Tier = 0;
@@ -255,7 +255,7 @@ public:
     FString GetLevelBar(EUpgrade Upgrade) const;
 
     // ================= Skill tree (data driven) =================
-    // Every upgrade is a row in a table (id, branch, kid name, tiers, cost per tier, prerequisites). The index of a row is its
+    // Every upgrade is a row in a table (id, branch, display name, tiers, cost per tier, prerequisites). The index of a row is its
     // EUpgrade value. Render branches with GetBranchCount/GetBranchInfo/GetBranchUpgrade, each row with GetUpgradeInfo, buy with Buy.
 
     static int32 GetUpgradeCount() { return static_cast<int32>(EUpgrade::Count); }
@@ -339,14 +339,14 @@ public:
     int32 GetMilestonesClaimed() const { return ClaimedMilestones.Num(); }
 
     // Claims every milestone that has been reached: pays the points and returns the total. Names of the new ones go into OutNames.
-    // Call when a menu opens and when a dive ends, then show "Milestone! <name> +<points>".
+    // Call when a menu opens and when a dive ends, then show "Milestone: <name> +<points>".
     int32 ClaimReadyMilestones(TArray<FString>* OutNames = nullptr);
 
     // Extra photo score from claimed milestones, as a fraction (0.04 = +4%)
     UFUNCTION(BlueprintPure, Category = "Progression")
     float GetCollectorScoreBonus() const;
 
-    // ---- Dive rank (Splasher ... Sea Legend): from total progress (points earned, tiers bought, fish found, goals, milestones) ----
+    // ---- Dive rank (Surface Swimmer ... Master Diver): from total progress (points earned, tiers bought, fish found, goals, milestones) ----
     UFUNCTION(BlueprintPure, Category = "Progression")
     int32 GetRankXP() const;
     UFUNCTION(BlueprintPure, Category = "Progression")

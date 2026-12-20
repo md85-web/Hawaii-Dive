@@ -405,7 +405,7 @@ void ADiveMenu::BuildTreePage()
     if (!Notice.IsEmpty()) { Sub = Notice; SubColor = NoticeColor; }
     else if (Progress)
     {
-        Sub = bCollector ? FString(TEXT("Do things to fill these up and win points!"))
+        Sub = bCollector ? FString(TEXT("Complete these goals to earn points."))
                          : FString::Printf(TEXT("You have %s points. Point at a green box to buy."), *WithCommas(Progress->GetBalance()));
     }
     const FLinearColor BranchColor = Progress ? Progress->GetBranchInfo(Branch).Color : FLinearColor(0.10f, 0.55f, 1.0f);
@@ -450,7 +450,7 @@ void ADiveMenu::BuildTreePage()
                                  Info.bClaimed ? Amber : FColor::White, EHTA_Left);
                 DiveUI::MakeMeter(this, Root, CubeMesh, ColorMaterial, 0.2f, YFrom(TreeW, ColLeft), CellTop - 5.6f, 22.f, 1.6f, Info.bClaimed ? 1.f : Frac,
                                   Info.bClaimed ? FLinearColor(1.0f, 0.72f, 0.05f) : FLinearColor(0.15f, 0.85f, 0.35f), FLinearColor(0.06f, 0.08f, 0.10f));
-                DiveUI::MakeText(this, Root, Info.bClaimed ? FString(TEXT("Done!")) : FString::Printf(TEXT("%d / %d"), Info.Current, Info.Target),
+                DiveUI::MakeText(this, Root, Info.bClaimed ? FString(TEXT("Done")) : FString::Printf(TEXT("%d / %d"), Info.Current, Info.Target),
                                  FVector(0.6f, YFrom(TreeW, ColLeft + 24.f), CellTop - 3.8f), 2.5f, Info.bClaimed ? Amber : Soft, EHTA_Left);
                 DiveUI::MakeText(this, Root, FString::Printf(TEXT("+%s points"), *WithCommas(Info.RewardPoints)),
                                  FVector(0.6f, YFrom(TreeW, ColLeft), CellTop - 7.2f), 2.5f, Info.bClaimed ? Grey : Green, EHTA_Left);
@@ -512,7 +512,7 @@ void ADiveMenu::BuildTreePage()
         FString Effect;
         FString Status;
         FColor StatusColor = Grey;
-        if (Info.bMaxed)                 { Status = TEXT("All done!"); StatusColor = Amber; }
+        if (Info.bMaxed)                 { Status = TEXT("All done"); StatusColor = Amber; }
         else
         {
             Effect = DiveUI::Wrap(Info.NextEffect.ToString(), 32);
@@ -534,7 +534,7 @@ void ADiveMenu::BuildTreePage()
     }
     else if (Branch == EUpgradeBranch::Gear)
     {
-        DiveUI::MakeText(this, Root, TEXT("More gear is for sale at the Dive Shop!"), FVector(0.6f, YFrom(TreeW, Margin + 1.f), PagerZ + 2.f), 3.0f, Amber, EHTA_Left);
+        DiveUI::MakeText(this, Root, TEXT("More gear is for sale at the Dive Shop."), FVector(0.6f, YFrom(TreeW, Margin + 1.f), PagerZ + 2.f), 3.0f, Amber, EHTA_Left);
     }
 }
 
@@ -584,7 +584,7 @@ void ADiveMenu::BuildCharacterPage()
         }
         else
         {
-            DiveUI::MakeText(this, Root, TEXT("Not yet! Buy it in Upgrades."), FVector(0.8f, YFrom(CW, Margin + 5.f), RowZ + 1.2f), 3.0f, Grey, EHTA_Left);
+            DiveUI::MakeText(this, Root, TEXT("Not yet. Buy it in Upgrades."), FVector(0.8f, YFrom(CW, Margin + 5.f), RowZ + 1.2f), 3.0f, Grey, EHTA_Left);
         }
     }
     if (Progress)
@@ -634,7 +634,7 @@ void ADiveMenu::BuildJournalPage()
         DiveUI::MakeText(this, Root, Stats, FVector(0.6f, LeftY, BodyTop), 3.0f, Amber, EHTA_Left);
         FString Goals = TEXT("TODAY'S PHOTO GOALS\n");
         if (Safari && Safari->GetGoals().Num() > 0) Goals += DiveUI::Wrap(Safari->BuildGoalsText(), 46);
-        else                                        Goals += TEXT("Go on a dive to get new goals!");
+        else                                        Goals += TEXT("Go on a dive to get new goals.");
         DiveUI::MakeText(this, Root, Goals, FVector(0.6f, LeftY, BodyTop - 24.f), 2.7f, Soft, EHTA_Left);
     }
     else if (JournalTab == 1)
@@ -644,7 +644,7 @@ void ADiveMenu::BuildJournalPage()
         Shots.Sort([](const FFieldGuideEntry& A, const FFieldGuideEntry& B) { return A.BestScore > B.BestScore; });
         if (Shots.Num() == 0)
         {
-            DiveUI::MakeText(this, Root, TEXT("No pictures yet.\nTake a photo of a fish!"), FVector(0.6f, LeftY, BodyTop), 3.2f, Grey, EHTA_Left);
+            DiveUI::MakeText(this, Root, TEXT("No pictures yet.\nTake a photo of a fish."), FVector(0.6f, LeftY, BodyTop), 3.2f, Grey, EHTA_Left);
         }
         FString Lines;
         for (int32 i = 0; i < Shots.Num() && i < 8; ++i)
@@ -703,8 +703,8 @@ void ADiveMenu::HandlePadPressed(UHandTouchPad* Pad)
             if (Progress->Buy(U))
             {
                 Notice = UProgressionSubsystem::IsGear(U)
-                    ? FString::Printf(TEXT("You got %s!"), *Progress->GetItemLabel(U).ToString())
-                    : FString::Printf(TEXT("%s is now level %d!"), *UProgressionSubsystem::GetUpgradeName(U).ToString(), Progress->GetLevel(U));
+                    ? FString::Printf(TEXT("You got %s."), *Progress->GetItemLabel(U).ToString())
+                    : FString::Printf(TEXT("%s is now level %d."), *UProgressionSubsystem::GetUpgradeName(U).ToString(), Progress->GetLevel(U));
                 NoticeColor = Green;
                 if (U == EUpgrade::Film || U == EUpgrade::Breath) Notice += TEXT(" (next dive)");
             }
@@ -803,7 +803,7 @@ void ADiveMenu::HandlePadPressed(UHandTouchPad* Pad)
             const int32 Paid = Prog->ClaimReadyMilestones(&MilestoneNames);
             if (Paid > 0)
             {
-                Notice = FString::Printf(TEXT("Milestone! %s  +%d points"), MilestoneNames.Num() > 0 ? *MilestoneNames[0] : TEXT("Nice work"), Paid);
+                Notice = FString::Printf(TEXT("Milestone: %s  +%d points"), MilestoneNames.Num() > 0 ? *MilestoneNames[0] : TEXT("Nice work"), Paid);
                 NoticeColor = Amber;
             }
         }

@@ -60,7 +60,7 @@ public:
     TArray<FDiveSiteInfo> Sites;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dive Sites")
-    FString Title = TEXT("PICK A DIVE SITE!");
+    FString Title = TEXT("PICK A DIVE SITE");
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dive Sites")
     FString Instructions = TEXT("Point at DIVE and pull the trigger");

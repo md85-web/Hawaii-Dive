@@ -25,8 +25,8 @@
 #include "WaterSoundscape.h"
 #include "PhotoCamera.h"
 #include "PhotoCameraComponent.h"
-#include "DiveWristDisplay.h"
-#include "WristGadgets.h"
+#include "DiveWatch.h"
+#include "ExhaleBubbles.h"
 #include "HandTouchPad.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/StaticMesh.h"
@@ -133,24 +133,17 @@ AVRSwimPawn::AVRSwimPawn()
 
     PhotoCameraClass = APhotoCamera::StaticClass();
 
-    // EX 18: wrist readout. Above the back of the left hand, tilted toward the eyes; the text faces
-    // back along the arm (-X), toward you when you raise your wrist.
-    WristDisplay = CreateDefaultSubobject<UDiveWristDisplay>(TEXT("WristDisplay"));
-    WristDisplay->SetupAttachment(LeftHandMesh);
-    // Hand space: X toward the fingers, Z out of the back of the hand, thumb at +Y on the left hand
-    WristDisplay->SetRelativeLocation(FVector(-5.f, 0.f, 6.f));
-    WristDisplay->SetRelativeRotation(FRotationMatrix::MakeFromXZ(FVector::ZAxisVector, -FVector::YAxisVector).Rotator());
+    // Dive watch: on the back of the left wrist, face toward the eyes when you raise it.
+    // Hand space: X toward the fingers, Z out of the back of the hand, thumb at +Y on the left hand. The dial's up
+    // is the pinky side and its 3 o'clock points at the fingers, like a real watch on the left wrist.
+    Watch = CreateDefaultSubobject<UDiveWatch>(TEXT("Watch"));
+    Watch->SetupAttachment(LeftHandMesh);
+    // Measured on SM_Hand_Open_L: the cuff is an oval tube (6.8 cm wide, top surface at Z 2.3) from X -5.6 to 0, so the strap
+    // plate (1.5 cm below the dial origin) rests on it at Z 3.8
+    Watch->SetRelativeLocation(FVector(-2.8f, 0.f, 3.8f));
+    Watch->SetRelativeRotation(FRotationMatrix::MakeFromXZ(FVector::ZAxisVector, -FVector::YAxisVector).Rotator());
 
-    // Right wrist: dive watch. Left wrist, farther up the forearm than the readout: the compass (when bought).
-    Watch = CreateDefaultSubobject<UWristWatch>(TEXT("Watch"));
-    Watch->SetupAttachment(RightHandMesh);
-    Watch->SetRelativeLocation(FVector(-5.f, 0.f, 6.f));
-    Watch->SetRelativeRotation(FRotationMatrix::MakeFromXZ(FVector::ZAxisVector, FVector::YAxisVector).Rotator());
-
-    Compass = CreateDefaultSubobject<UWristCompass>(TEXT("Compass"));
-    Compass->SetupAttachment(LeftHandMesh);
-    Compass->SetRelativeLocation(FVector(-12.f, 0.f, 5.5f));
-    Compass->SetRelativeRotation(FRotationMatrix::MakeFromXZ(FVector::ZAxisVector, -FVector::YAxisVector).Rotator());
+    ExhaleBubbles = CreateDefaultSubobject<UExhaleBubbles>(TEXT("ExhaleBubbles"));
 
     // Menu (left controller menu button)
     static ConstructorHelpers::FObjectFinder<UInputAction> MenuActionAsset(TEXT("/Game/Game/InputActions/IA_Menu.IA_Menu"));
@@ -234,14 +227,77 @@ UMotionControllerComponent* AVRSwimPawn::GetAim(EHandSide Side) const
     return Side == EHandSide::Left ? LeftAim.Get() : RightAim.Get();
 }
 
+void AVRSwimPawn::UpdateHolsterScale(float DeltaSeconds)
+{
+    if (!Camera) return;
+    // Head height above the floor (the stage origin is the floor). Ignore it until tracking has reported.
+    const float HeadZ = Camera->GetRelativeLocation().Z;
+    if (HeadZ < 1.f) return;
+
+    // Running max: a crouch or a look down is a dip, so keep the highest recent height for ~2 s, then let it fall
+    if (HeadZ >= RecentHeadMax)
+    {
+        RecentHeadMax = HeadZ;
+        RecentHeadHold = 2.f;
+    }
+    else if (RecentHeadHold > 0.f)
+    {
+        RecentHeadHold -= DeltaSeconds;
+    }
+    else
+    {
+        RecentHeadMax = FMath::FInterpTo(RecentHeadMax, HeadZ, DeltaSeconds, 1.f);
+    }
+
+    const float Target = FMath::Clamp(RecentHeadMax / FMath::Max(ReferenceEyeHeightCm, 1.f), MinHolsterScale, 1.f);
+    if (!bHolsterScaleReady)
+    {
+        // Snap on the first reading, so the holsters don't slide down from full size when the game starts
+        HolsterScale = Target;
+        bHolsterScaleReady = true;
+    }
+    else
+    {
+        HolsterScale = FMath::FInterpTo(HolsterScale, Target, DeltaSeconds, 2.f);
+    }
+}
+
+void AVRSwimPawn::UpdateWatchTouch()
+{
+    if (!Watch || !RightHandMesh) return;
+    UMotionControllerComponent* Hand = GetHand(EHandSide::Right);
+    // A hand that holds the camera or a tool never presses the watch
+    const bool bFree = Hand && !(Gear && Gear->IsHolding(Hand)) && !(PhotoCamera && PhotoCamera->IsHeldBy(Hand));
+
+    // Index fingertip: the far end of the glove mesh along the fingers (X), mid-way across it
+    FVector Tip = RightHandMesh->GetComponentLocation();
+    if (const UStaticMesh* Mesh = RightHandMesh->GetStaticMesh())
+    {
+        const FBox B = Mesh->GetBoundingBox();
+        Tip = RightHandMesh->GetComponentTransform().TransformPosition(FVector(B.Max.X * 0.95f, (B.Min.Y + B.Max.Y) * 0.5f, (B.Min.Z + B.Max.Z) * 0.5f));
+    }
+    Watch->FeedFinger(Tip, bFree);
+}
+
 void AVRSwimPawn::UpdateCameraHolster()
 {
     if (!CameraHolster || !Camera) return;
 
     // Only the head's yaw: looking down at the camera must not swing the strap away from your hand
     const FQuat Chest = VROrigin->GetComponentQuat() * FRotator(0.f, Camera->GetRelativeRotation().Yaw, 0.f).Quaternion();
+
+    // The whole offset scales around the eyes, so a short player's strap and gear come down with them
+    FVector Offset = HolsterChestOffset * HolsterScale;
+
+    // Keep the lowest reach point (scooter clip) at least 25 cm above the floor, even when lying down.
+    // Camera Z is in stage space, where 0 is the floor. Yaw only, so Z is unchanged by Chest.
+    constexpr float MinReachHeightCm = 25.f;
+    const float ChestZ = Camera->GetRelativeLocation().Z + Offset.Z;
+    const float MinChestZ = MinReachHeightCm - UDiveGearComponent::LowestClipOffsetZ * HolsterScale;
+    if (ChestZ < MinChestZ) Offset.Z += MinChestZ - ChestZ;
+
     CameraHolster->SetWorldLocationAndRotation(
-        Camera->GetComponentLocation() + Chest.RotateVector(HolsterChestOffset), Chest);
+        Camera->GetComponentLocation() + Chest.RotateVector(Offset), Chest);
 }
 
 EControllerHand AVRSwimPawn::ToControllerHand(EHandSide Side)
@@ -539,11 +595,11 @@ void AVRSwimPawn::OnTrigger(EHandSide Side)
     }
     // Holding gear: the trigger works it (flashlight on/off, scooter, flare gun)
     if (Gear->TryUse(GetHand(Side), ToControllerHand(Side))) return;
-    // Left trigger (not holding the camera): show/hide the wrist display
-    if (Side == EHandSide::Left && WristDisplay)
+    // Left trigger (empty hand): the watch changes mode. Right trigger (empty hand): in fish finder mode, the next fish.
+    if (Watch)
     {
-        WristDisplay->ToggleShown();
-        return;
+        if (Side == EHandSide::Left) { Watch->NextMode(); return; }
+        if (Watch->GetMode() == EWatchMode::FishFinder) { Watch->NextFish(); return; }
     }
     Announce(Side == EHandSide::Left ? TEXT("Left Trigger") : TEXT("Right Trigger"), FColor::Yellow);
 }
@@ -698,8 +754,11 @@ void AVRSwimPawn::Tick(float DeltaSeconds)
         AddActorWorldOffset(FVector(DebugOriginSpeed * DeltaSeconds, 0.f, 0.f));
     }
 
-    // Chest strap follows the headset (the holstered camera rides along with it)
+    // Chest strap follows the headset (the holstered camera rides along with it); gear slots follow the strap
+    UpdateHolsterScale(DeltaSeconds);
     UpdateCameraHolster();
+    if (Gear) Gear->SetHolsterScale(HolsterScale);
+    UpdateWatchTouch();
 
     // Thumbstick walking on land (fed before the movement component ticks next frame)
     ApplyWalkInput();

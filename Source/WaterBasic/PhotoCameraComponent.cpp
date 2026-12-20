@@ -1,4 +1,6 @@
 #include "PhotoCameraComponent.h"
+#include "DiveWatch.h"
+#include "VRSwimPawn.h"
 #include "ProgressionSubsystem.h"
 #include "PhotoCameraSettings.h"
 #include "PhotoJournalSubsystem.h"
@@ -536,7 +538,19 @@ void UPhotoCameraComponent::ShowFeedback(const FPhotoResult& Result)
         Text += FString::Printf(TEXT("\n%d left"), Result.FilmRemaining);
     }
 
-    if (FeedbackText)
+    // The result goes to the dive watch on the wrist, not floating in the water. The first line (what and how many points)
+    // plus a NEW tag; the long bonus lines are dropped. Floating text stays only if there is no watch (desktop tests).
+    UDiveWatch* Watch = nullptr;
+    if (const AVRSwimPawn* Swimmer = Cast<AVRSwimPawn>(UGameplayStatics::GetPlayerPawn(this, 0))) Watch = Swimmer->Watch;
+    if (Watch)
+    {
+        TArray<FString> Lines;
+        Text.ParseIntoArray(Lines, TEXT("\n"), true);
+        FString Short = Lines.Num() > 0 ? Lines[0].Replace(TEXT("  "), TEXT(" ")) : Text;
+        if (Lines.Num() > 1 && Lines[1].StartsWith(TEXT("NEW"))) Short += TEXT("\nNEW!");
+        Watch->ShowAlert(Short, Color, 4.f);
+    }
+    else if (FeedbackText)
     {
         FeedbackText->SetText(FText::FromString(Text));
         FeedbackText->SetTextRenderColor(Color);

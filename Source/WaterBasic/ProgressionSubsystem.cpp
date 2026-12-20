@@ -31,13 +31,13 @@ namespace
     {
         const TCHAR* Id;
         EUpgradeBranch Branch;
-        const TCHAR* Name;          // kid-friendly name
+        const TCHAR* Name;          // player-facing name
         const TCHAR* Kid;           // one-line description
         FLinearColor Icon;
         TArray<int32> Costs;        // cost of tier 1, 2, ...
         TArray<FString> Short;      // short tier labels ("Mk II")
         TArray<FString> Item;       // item name per tier ("Camera Mk II"); empty = the upgrade's name
-        TArray<FString> Effect;     // what each tier does (kid wording)
+        TArray<FString> Effect;     // what each tier does (plain wording)
         FReq A;
         FReq B;
     };
@@ -58,61 +58,61 @@ namespace
     {
         static const TArray<FNodeDef> Table = {
             // SwimSpeed
-            { TEXT("swim_speed"), EUpgradeBranch::Swim, TEXT("Zoomy Kicks"), TEXT("Kick faster and zoom across the reef!"), SwimGreen,
+            { TEXT("swim_speed"), EUpgradeBranch::Swim, TEXT("Strong Kicks"), TEXT("Faster, stronger swim strokes."), SwimGreen,
               { 100, 200, 320, 480, 680 }, { TEXT("I"), TEXT("II"), TEXT("III"), TEXT("IV"), TEXT("V") }, {}, {}, NoReq, NoReq },
             // Film
             { TEXT("film"), EUpgradeBranch::Camera, TEXT("Film Roll"), TEXT("Carry more photos on every dive."), CameraAmber,
               { 100, 180, 280, 420, 600 }, { TEXT("I"), TEXT("II"), TEXT("III"), TEXT("IV"), TEXT("V") }, {}, {}, NoReq, NoReq },
             // Breath
-            { TEXT("breath"), EUpgradeBranch::Breath, TEXT("Big Lungs"), TEXT("Hold your breath longer and stay under the sea."), BreathCyan,
+            { TEXT("breath"), EUpgradeBranch::Breath, TEXT("Deep Breath"), TEXT("Hold your breath longer underwater."), BreathCyan,
               { 120, 220, 350, 520, 740 }, { TEXT("I"), TEXT("II"), TEXT("III"), TEXT("IV"), TEXT("V") }, {}, {}, NoReq, NoReq },
             // Camera
-            { TEXT("camera"), EUpgradeBranch::Camera, TEXT("Super Camera"), TEXT("A better camera makes every photo worth more."), CameraAmber,
+            { TEXT("camera"), EUpgradeBranch::Camera, TEXT("Camera Body"), TEXT("A better camera makes every photo worth more."), CameraAmber,
               { 180, 340, 560, 820, 1150 }, { TEXT("Mk II"), TEXT("Mk III"), TEXT("Mk IV"), TEXT("Mk V"), TEXT("Mk VI") },
               { TEXT("Camera Mk II"), TEXT("Camera Mk III"), TEXT("Mk IV Telephoto"), TEXT("Mk V Master"), TEXT("Mk VI Apex") },
               { TEXT("Photos worth 1.4x, quicker shutter"), TEXT("Photos worth 1.9x, sees farther"), TEXT("Photos worth 2.6x, rapid fire"),
-                TEXT("Photos worth 3.5x, same fish keep scoring"), TEXT("Photos worth 4.6x, the best lens") },
+                TEXT("Photos worth 3.5x, same fish keep scoring"), TEXT("Photos worth 4.6x, top lens") },
               { EUpgrade::Film, 2, 2 }, { EUpgrade::Film, 4, 4 } },
             // Fins
-            { TEXT("fins"), EUpgradeBranch::Swim, TEXT("Power Fins"), TEXT("Each kick pushes you farther. Fins change colour as they get better!"), SwimGreen,
+            { TEXT("fins"), EUpgradeBranch::Swim, TEXT("Power Fins"), TEXT("Each kick carries you farther. Fins change colour as they improve."), SwimGreen,
               { 160, 320, 600 }, { TEXT("II"), TEXT("Pro"), TEXT("Apex") }, { TEXT("Fins II"), TEXT("Fins Pro"), TEXT("Fins Apex") },
-              { TEXT("Kicks 30% stronger"), TEXT("Kicks 60% stronger"), TEXT("Double strong kicks") }, NoReq, NoReq },
+              { TEXT("Kicks 30% stronger"), TEXT("Kicks 60% stronger"), TEXT("Kicks twice as strong") }, NoReq, NoReq },
             // Suit
-            { TEXT("suit"), EUpgradeBranch::Swim, TEXT("Slippery Suit"), TEXT("Glide through the water like a dolphin."), SwimGreen,
+            { TEXT("suit"), EUpgradeBranch::Swim, TEXT("Hydro Suit"), TEXT("Less drag, so you glide farther."), SwimGreen,
               { 150, 300, 560 }, { TEXT("II"), TEXT("Pro"), TEXT("Armor") }, { TEXT("Suit II"), TEXT("Suit Pro"), TEXT("Armored Suit") },
-              { TEXT("Glide farther (20% less drag)"), TEXT("Glide even farther (35% less drag)"), TEXT("Super glide, and bites cost half") },
+              { TEXT("Glide farther (20% less drag)"), TEXT("Glide even farther (35% less drag)"), TEXT("Max glide, and bites cost half") },
               { EUpgrade::Fins, 2, 2 }, NoReq },
             // Scooter
-            { TEXT("scooter"), EUpgradeBranch::Gear, TEXT("Dive Scooter"), TEXT("Hold the button for a speedy boost across the reef."), GearOrange,
+            { TEXT("scooter"), EUpgradeBranch::Gear, TEXT("Dive Scooter"), TEXT("Hold the button for a fast boost across the reef."), GearOrange,
               { 320, 640, 1050 }, { TEXT("Scooter"), TEXT("II"), TEXT("Turbo") }, { TEXT("Dive Scooter"), TEXT("Scooter II"), TEXT("Scooter Turbo") },
-              { TEXT("Grab it and hold the trigger"), TEXT("Bigger battery, faster, charges quicker"), TEXT("Huge battery and top speed") },
+              { TEXT("Pick it up, hold the trigger to boost"), TEXT("Bigger battery, faster, charges quicker"), TEXT("Huge battery and top speed") },
               { EUpgrade::Fins, 1, 0 }, { EUpgrade::Suit, 2, 2 } },
             // Rebreather
-            { TEXT("rebreather"), EUpgradeBranch::Breath, TEXT("Quiet Bubbles"), TEXT("No loud bubbles, so shy fish swim up close."), BreathCyan,
+            { TEXT("rebreather"), EUpgradeBranch::Breath, TEXT("Quiet Rig"), TEXT("Less noise, so shy fish come closer."), BreathCyan,
               { 450, 900 }, { TEXT("Rebreather"), TEXT("Pro") }, { TEXT("Rebreather"), TEXT("Rebreather Pro") },
-              { TEXT("A lot more air, and fish are less shy"), TEXT("Even more air, and fish are much calmer") },
+              { TEXT("More air, and fish are less skittish"), TEXT("Much more air, and fish stay calmer") },
               { EUpgrade::Breath, 3, 0 }, NoReq },
             // Compass
             { TEXT("compass"), EUpgradeBranch::Explorer, TEXT("Fish Compass"), TEXT("A wrist arrow that points at a fish you have not photographed."), ExplorerPurple,
               { 200 }, { TEXT("Compass") }, { TEXT("Wrist Compass") },
               { TEXT("Arrow on your wrist points to a new fish nearby") }, NoReq, NoReq },
             // Tracker
-            { TEXT("tracker"), EUpgradeBranch::Explorer, TEXT("Fish Tracker"), TEXT("Your compass sees farther and learns every fish's name."), ExplorerPurple,
+            { TEXT("tracker"), EUpgradeBranch::Explorer, TEXT("Fish Tracker"), TEXT("Your compass sees farther and names every fish it finds."), ExplorerPurple,
               { 220, 480, 850 }, { TEXT("I"), TEXT("II"), TEXT("III") }, { TEXT("Tracker I"), TEXT("Tracker II"), TEXT("Tracker III") },
-              { TEXT("Compass sees 100 m"), TEXT("Sees 250 m and says the fish's name"), TEXT("Sees the whole reef") },
+              { TEXT("Compass sees 100 m"), TEXT("Sees 250 m and names the fish"), TEXT("Sees the whole reef") },
               { EUpgrade::Compass, 1, 0 }, NoReq },
             // Tank
-            { TEXT("tank"), EUpgradeBranch::Breath, TEXT("Air Tank"), TEXT("Air on your back for a long, long dive."), BreathCyan,
+            { TEXT("tank"), EUpgradeBranch::Breath, TEXT("Air Tank"), TEXT("More air on your back for longer dives."), BreathCyan,
               { 200, 400, 700, 1100 }, { TEXT("Tank"), TEXT("12 L"), TEXT("15 L"), TEXT("Twin") }, { TEXT("Air Tank"), TEXT("12 L Bottle"), TEXT("15 L Bottle"), TEXT("Twin Bottles") },
               { TEXT("+2 minutes of air"), TEXT("+5 minutes of air"), TEXT("+8 minutes of air"), TEXT("+12 minutes of air") },
               { EUpgrade::Breath, 1, 0 }, NoReq },
             // QuickShutter
-            { TEXT("quick_snap"), EUpgradeBranch::Camera, TEXT("Quick Snap"), TEXT("Snap your next photo faster."), CameraAmber,
+            { TEXT("quick_snap"), EUpgradeBranch::Camera, TEXT("Fast Shutter"), TEXT("Shorter wait between photos."), CameraAmber,
               { 150, 320, 600 }, { TEXT("I"), TEXT("II"), TEXT("III") }, {},
               { TEXT("15% faster between photos"), TEXT("30% faster between photos"), TEXT("45% faster between photos") },
               { EUpgrade::Camera, 1, 0 }, NoReq },
             // ZoomLens
-            { TEXT("zoom_lens"), EUpgradeBranch::Camera, TEXT("Zoom Lens"), TEXT("Photograph fish that are far away."), CameraAmber,
+            { TEXT("zoom_lens"), EUpgradeBranch::Camera, TEXT("Long Lens"), TEXT("Photograph fish that are far away."), CameraAmber,
               { 170, 340, 640 }, { TEXT("I"), TEXT("II"), TEXT("III") }, {},
               { TEXT("Photo range +20%"), TEXT("Photo range +40%"), TEXT("Photo range +60%") },
               { EUpgrade::Camera, 1, 0 }, NoReq },
@@ -122,12 +122,12 @@ namespace
               { TEXT("Repeat photos fade 15% slower"), TEXT("Repeat photos fade 30% slower"), TEXT("Repeat photos fade 45% slower") },
               { EUpgrade::Camera, 2, 0 }, NoReq },
             // LuckyLens
-            { TEXT("lucky_lens"), EUpgradeBranch::Camera, TEXT("Lucky Lens"), TEXT("A sparkly lens that makes every photo worth extra."), CameraAmber,
+            { TEXT("lucky_lens"), EUpgradeBranch::Camera, TEXT("Bonus Lens"), TEXT("Adds extra points to every photo."), CameraAmber,
               { 220, 440, 800 }, { TEXT("I"), TEXT("II"), TEXT("III") }, {},
               { TEXT("All photos worth 10% more"), TEXT("All photos worth 20% more"), TEXT("All photos worth 35% more") },
               { EUpgrade::Camera, 2, 0 }, { EUpgrade::Camera, 4, 2 } },
             // Sneaky
-            { TEXT("gentle_swimmer"), EUpgradeBranch::Explorer, TEXT("Gentle Swimmer"), TEXT("Move softly so fish are not scared of you."), ExplorerPurple,
+            { TEXT("gentle_swimmer"), EUpgradeBranch::Explorer, TEXT("Low Profile"), TEXT("Move slowly and quietly so fish stay close."), ExplorerPurple,
               { 200, 400, 750 }, { TEXT("I"), TEXT("II"), TEXT("III") }, {},
               { TEXT("Fish stay 15% closer"), TEXT("Fish stay 30% closer"), TEXT("Fish stay 45% closer") },
               { EUpgrade::Compass, 1, 0 }, { EUpgrade::Tracker, 1, 2 } },
@@ -170,21 +170,21 @@ namespace
     const TArray<FMilestoneDef>& Milestones()
     {
         static const TArray<FMilestoneDef> Table = {
-            { TEXT("fish_2"),    TEXT("Fish Friends"),        0, 2,   50 },
-            { TEXT("fish_5"),    TEXT("Fish Pals"),           0, 5,   100 },
-            { TEXT("fish_10"),   TEXT("Fish Family"),         0, 10,  200 },
+            { TEXT("fish_2"),    TEXT("First Sightings"),        0, 2,   50 },
+            { TEXT("fish_5"),    TEXT("Keen Observer"),           0, 5,   100 },
+            { TEXT("fish_10"),   TEXT("Reef Surveyor"),         0, 10,  200 },
             { TEXT("fish_15"),   TEXT("Reef Registry"),       0, 15,  300 },
             { TEXT("fish_25"),   TEXT("Fish Encyclopedia"),   0, 25,  500 },
-            { TEXT("photo_10"),  TEXT("Snap Happy"),          1, 10,  40 },
-            { TEXT("photo_30"),  TEXT("Photo Fan"),           1, 30,  80 },
-            { TEXT("photo_75"),  TEXT("Shutterbug"),          1, 75,  150 },
+            { TEXT("photo_10"),  TEXT("Steady Hands"),          1, 10,  40 },
+            { TEXT("photo_30"),  TEXT("Frame Finder"),           1, 30,  80 },
+            { TEXT("photo_75"),  TEXT("Seasoned Shooter"),          1, 75,  150 },
             { TEXT("photo_150"), TEXT("Gallery Maker"),       1, 150, 250 },
             { TEXT("photo_300"), TEXT("Museum Photographer"), 1, 300, 400 },
             { TEXT("goal_1"),    TEXT("First Mission"),       2, 1,   60 },
-            { TEXT("goal_3"),    TEXT("Mission Mate"),        2, 3,   120 },
+            { TEXT("goal_3"),    TEXT("Mission Regular"),        2, 3,   120 },
             { TEXT("goal_8"),    TEXT("Mission Master"),      2, 8,   200 },
-            { TEXT("goal_15"),   TEXT("Safari Star"),         2, 15,  300 },
-            { TEXT("goal_30"),   TEXT("Safari Legend"),       2, 30,  500 },
+            { TEXT("goal_15"),   TEXT("Safari Expert"),         2, 15,  300 },
+            { TEXT("goal_30"),   TEXT("Safari Veteran"),       2, 30,  500 },
         };
         return Table;
     }
@@ -200,14 +200,14 @@ namespace
     const TArray<FRankDef>& Ranks()
     {
         static const TArray<FRankDef> Table = {
-            { TEXT("Splasher"),      0,   FLinearColor(0.75f, 0.8f, 0.85f) },
+            { TEXT("Surface Swimmer"),      0,   FLinearColor(0.75f, 0.8f, 0.85f) },
             { TEXT("Snorkeler"),     25,  FLinearColor(1.f, 0.85f, 0.1f) },
-            { TEXT("Reef Rookie"),   70,  FLinearColor(1.f, 0.85f, 0.1f) },
+            { TEXT("Novice Diver"),   70,  FLinearColor(1.f, 0.85f, 0.1f) },
             { TEXT("Reef Explorer"), 150, FLinearColor(0.2f, 0.5f, 1.f) },
             { TEXT("Coral Ranger"),  260, FLinearColor(0.2f, 0.5f, 1.f) },
             { TEXT("Deep Diver"),    400, FLinearColor(0.65f, 0.3f, 0.95f) },
             { TEXT("Dive Captain"),  600, FLinearColor(0.65f, 0.3f, 0.95f) },
-            { TEXT("Sea Legend"),    900, FLinearColor(1.f, 0.72f, 0.1f) },
+            { TEXT("Master Diver"),    900, FLinearColor(1.f, 0.72f, 0.1f) },
         };
         return Table;
     }
@@ -529,24 +529,24 @@ FUpgradeBranchInfo UProgressionSubsystem::GetBranchInfo(EUpgradeBranch Branch) c
     switch (Branch)
     {
     case EUpgradeBranch::Swim:
-        Info.Id = FName(TEXT("swim"));      Info.Name = FText::FromString(TEXT("Fin Flyers"));
+        Info.Id = FName(TEXT("swim"));      Info.Name = FText::FromString(TEXT("Swimming"));
         Info.Description = FText::FromString(TEXT("Swim faster and glide farther."));
         Info.Color = SwimGreen; break;
     case EUpgradeBranch::Breath:
-        Info.Id = FName(TEXT("breath"));    Info.Name = FText::FromString(TEXT("Bubble Buddies"));
+        Info.Id = FName(TEXT("breath"));    Info.Name = FText::FromString(TEXT("Breathing"));
         Info.Description = FText::FromString(TEXT("Stay under the water for longer."));
         Info.Color = BreathCyan; break;
     case EUpgradeBranch::Camera:
-        Info.Id = FName(TEXT("camera"));    Info.Name = FText::FromString(TEXT("Photo Pros"));
+        Info.Id = FName(TEXT("camera"));    Info.Name = FText::FromString(TEXT("Photography"));
         Info.Description = FText::FromString(TEXT("Take more, better photos."));
         Info.Color = CameraAmber; break;
     case EUpgradeBranch::Explorer:
-        Info.Id = FName(TEXT("explorer"));  Info.Name = FText::FromString(TEXT("Reef Explorers"));
+        Info.Id = FName(TEXT("explorer"));  Info.Name = FText::FromString(TEXT("Exploration"));
         Info.Description = FText::FromString(TEXT("Find shy fish and learn their names."));
         Info.Color = ExplorerPurple; break;
     case EUpgradeBranch::Gear:
         Info.Id = FName(TEXT("gear"));      Info.Name = FText::FromString(TEXT("Gear and Lights"));
-        Info.Description = FText::FromString(TEXT("Scooters, lights and cool dive tools."));
+        Info.Description = FText::FromString(TEXT("Scooters, lights and dive tools."));
         Info.Color = GearOrange; break;
     default:
         Info.Id = FName(TEXT("collector")); Info.Name = FText::FromString(TEXT("Collector's Journal"));

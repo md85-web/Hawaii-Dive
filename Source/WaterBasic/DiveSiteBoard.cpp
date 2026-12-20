@@ -27,17 +27,17 @@ namespace SiteBoardLook
     constexpr float Gap = 4.f;
     constexpr float Margin = 2.f;
 
-    // Kid-friendly card text per site letter (shown instead of the long adult description, so it also fixes boards saved with old text).
+    // Plain-language card text per site letter (shown instead of the long adult description, so it also fixes boards saved with old text).
     // Depth and Skill are 1..3 (meter and word).
     struct FKidSite { const TCHAR* Letter; const TCHAR* Tag; const TCHAR* Blurb; int32 Depth; int32 Skill; FLinearColor Badge; };
     const FKidSite KidSites[] = {
         { TEXT("A"), TEXT("Shore dive"),  TEXT("A deep dive from the beach. Look for coral, rocks and sandy paths."), 3, 2, FLinearColor(1.0f, 0.55f, 0.1f) },
-        { TEXT("B"), TEXT("Start here!"), TEXT("Calm and shallow, close to the shore. A great first dive!"),            1, 1, FLinearColor(0.15f, 0.85f, 0.35f) },
-        { TEXT("C"), TEXT("Shore dive"),  TEXT("Ridges of coral with sandy lanes in between. Twisty and fun!"),         2, 3, FLinearColor(0.65f, 0.35f, 1.0f) },
-        { TEXT("D"), TEXT("Boat dive"),   TEXT("A reef inside the harbor wall. Lots of fish to find!"),                 1, 2, FLinearColor(0.10f, 0.55f, 1.0f) },
+        { TEXT("B"), TEXT("Beginner site"), TEXT("Calm and shallow, close to shore. Good first dive."),            1, 1, FLinearColor(0.15f, 0.85f, 0.35f) },
+        { TEXT("C"), TEXT("Shore dive"),  TEXT("Ridges of coral with sandy lanes in between. Twisty terrain."),         2, 3, FLinearColor(0.65f, 0.35f, 1.0f) },
+        { TEXT("D"), TEXT("Boat dive"),   TEXT("A reef inside the harbor wall. Many fish to find."),                 1, 2, FLinearColor(0.10f, 0.55f, 1.0f) },
     };
     const TCHAR* DepthWords[3] = { TEXT("Shallow"), TEXT("Medium"), TEXT("Deep") };
-    const TCHAR* SkillWords[3] = { TEXT("Easy"), TEXT("Medium"), TEXT("Tricky") };
+    const TCHAR* SkillWords[3] = { TEXT("Easy"), TEXT("Medium"), TEXT("Challenging") };
 
     FLinearColor LevelColor(int32 Level)
     {
@@ -85,7 +85,7 @@ ADiveSiteBoard::ADiveSiteBoard()
     AddSite(TEXT("A"), TEXT("Carlsmith / Four Mile"), TEXT("Deepest site - shore dive"),
             TEXT("Coral on rock and boulders, cut by sand channels. A beach-park shoreline runs along the south edge."),
             PicA.Object, TEXT("/Game/Levels/DiveSite/L_Site_A_Carlsmith.L_Site_A_Carlsmith"));
-    AddSite(TEXT("B"), TEXT("Onekahakaha"), TEXT("Easiest site - start here"),
+    AddSite(TEXT("B"), TEXT("Onekahakaha"), TEXT("Easiest site - good first dive"),
             TEXT("A shallow rocky shoreline with macroalgae and coral. Calm and close to shore: the beginner's site."),
             PicB.Object, TEXT("/Game/Levels/DiveSite/L_Site_B_Onekahakaha.L_Site_B_Onekahakaha"));
     AddSite(TEXT("C"), TEXT("Puhi Bay / Keaukaha"), TEXT("Roughest terrain - shore dive"),
@@ -153,9 +153,9 @@ void ADiveSiteBoard::Rebuild()
         DiveUI::MakePicture(this, Root, PlaneMesh, PictureMaterial, PictureParameter, OverviewPicture,
                             FVector(FrontX, 0.f, MapBottom + MapHeight * 0.5f), MapWidth, MapHeight, PictureRotation);
     }
-    // Boards saved with the old wording get the kid wording too
+    // Boards saved with the old wording get the new wording too
     const FString ShownInstructions = Instructions == TEXT("Hold your hand on a DIVE button to go there") ? FString(TEXT("Point at DIVE and pull the trigger")) : Instructions;
-    const FString ShownTitle = Title == TEXT("CHOOSE YOUR DIVE SITE") ? FString(TEXT("PICK A DIVE SITE!")) : Title;
+    const FString ShownTitle = Title == TEXT("CHOOSE YOUR DIVE SITE") ? FString(TEXT("PICK A DIVE SITE")) : Title;
     DiveUI::MakeText(this, Root, ShownInstructions, FVector(FrontX, 0.f, InstrTop), InstrSize, TaglineColor);
     DiveUI::MakeText(this, Root, ShownTitle, FVector(FrontX, 0.f, TitleTop), TitleSize, TitleColor);
 
@@ -186,7 +186,7 @@ void ADiveSiteBoard::BuildPanel(int32 Index, const FVector& Centre)
     const float Top = Centre.Z + H * 0.5f;
     const float LeftY = Centre.Y + W * 0.5f - Margin;       // visitor's left edge, inside the margin
 
-    // Kid card text, found by site letter
+    // Card text, found by site letter
     const FKidSite* Kid = nullptr;
     for (const FKidSite& K : KidSites)
     {

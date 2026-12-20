@@ -13,6 +13,7 @@ class UTextureRenderTarget2D;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UPhotoCameraComponent;
+class UTextRenderComponent;
 
 UENUM(BlueprintType)
 enum class EPhotoCameraState : uint8
@@ -94,6 +95,18 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera|Frame Finder")
     FLinearColor FrameColor = FLinearColor(1.f, 0.8f, 0.05f);
 
+    // Film count on the rear face of the body: digits height (cm). Shows "--" when film is unlimited.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera|Film Counter", meta = (ClampMin = "0.1", Units = "cm"))
+    float FilmDigitSize = 1.5f;
+
+    // Where the digits sit, cm from the lens (X < 0 is behind it; the rear face is about X = -5). Y and Z centre them.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera|Film Counter")
+    FVector FilmCounterOffset = FVector(-5.15f, 0.f, 0.f);
+
+    // Dark backing plate behind the digits, width x height (cm)
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera|Film Counter", meta = (ClampMin = "0.1", Units = "cm"))
+    FVector2D FilmPlateSize = FVector2D(2.6f, 2.2f);
+
     // Your eye counts as "looking through the frame" within this angle of the lens axis.
     // Farther off-axis, the shot is a hip shot straight down the lens.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Photo Camera|Frame Finder", meta = (ClampMin = "1.0", ClampMax = "89.0", Units = "deg"))
@@ -173,6 +186,10 @@ private:
     void SetState(EPhotoCameraState NewState);
     void LayoutFrameFinder();
 
+    // Film count on the rear face: the digits, their backing plate, and the number they show
+    void LayoutFilmCounter();
+    void RefreshFilmCounter();
+
     // The view of the shot in progress, so HandleShutter captures exactly what was scored
     bool bHasPendingShot = false;
     FVector PendingShotLocation = FVector::ZeroVector;
@@ -200,6 +217,15 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> ViewfinderMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextRenderComponent> FilmText;
+
+    UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> FilmPlate;
+
+    // The film number currently on the text (-2 = not shown yet), so the text is only rebuilt when it changes
+    int32 ShownFilm = -2;
 
     // /Game/UI/Camera/M_CameraScreen, used when the settings asset has no Viewfinder Material
     UPROPERTY()

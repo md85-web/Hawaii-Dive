@@ -26,6 +26,8 @@ public:
     AHandItem();
 
     void SetClip(USceneComponent* InAnchor, const FVector& InOffset);
+    // Moves the clip point with the holster scale (the offset is at full size). Held items keep their grip.
+    void SetClipScale(float Scale);
     // Where the hand holds it, in the item's own space
     virtual FVector GripPoint() const { return FVector::ZeroVector; }
     bool CanBeGrabbedBy(const USceneComponent* Hand) const;
@@ -71,7 +73,8 @@ protected:
 private:
     TWeakObjectPtr<USceneComponent> Anchor;
     TWeakObjectPtr<USceneComponent> HeldBy;
-    FVector ClipOffset = FVector::ZeroVector;
+    FVector ClipOffset = FVector::ZeroVector;   // full size
+    float ClipScale = 1.f;
 };
 
 // Hand-held dive light. The cave rock material is unlit and reads the beam from MPC_CaveLight,
@@ -226,6 +229,10 @@ public:
 
     // Anchor = the pawn's chest strap; equipment and carry slots hang around it
     void Setup(USceneComponent* InAnchor);
+    // Slots, slot marks and clips shrink with the holsters (AVRSwimPawn::GetHolsterScale). Called every frame by the pawn.
+    void SetHolsterScale(float Scale);
+    // Lowest clip point on the strap (scooter, right thigh), used to keep reach points above the floor
+    static constexpr float LowestClipOffsetZ = -40.f;
 
     bool TryGrab(USceneComponent* Hand, USceneComponent* Aim);
     bool TryRelease(const USceneComponent* Hand);
@@ -269,7 +276,8 @@ private:
     void UpdateEquipment();
     void SpawnCarried();
     AHandItem* HeldIn(const USceneComponent* Hand) const;
-    static FVector SlotOffset(int32 Slot);
+    static FVector SlotOffset(int32 Slot);   // full size, under the chest strap
+    float HolsterScale = 1.f;
     FVector SlotLocation(int32 Slot) const;
     bool IsSlotReachable(int32 Slot) const;
     int32 FreeSlotNear(const FVector& Where, float MaxDist) const;
