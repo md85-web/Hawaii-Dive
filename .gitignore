@@ -5,3 +5,6 @@ Saved/
 *.xcworkspace/
 Backups/
 .DS_Store
+
+# UBT build counter (machine-local)
+Build/**/*.PackageVersionCounter

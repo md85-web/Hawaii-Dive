@@ -21,7 +21,7 @@
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
-namespace
+namespace DiveMenuLook   // named, not anonymous: unity builds merge .cpp files, and a bare namespace leaks Margin/PanelColor into DiveSiteBoard.cpp
 {
     // Pad ids stored in PadIndex
     enum EMenuButton : int32
@@ -122,12 +122,14 @@ ADiveMenu::ADiveMenu()
 
 void ADiveMenu::BeginPlay()
 {
+    using namespace DiveMenuLook;
     Super::BeginPlay();
     BuildPage();
 }
 
 void ADiveMenu::BuildPage()
 {
+    using namespace DiveMenuLook;
     DiveUI::DestroyGenerated(this);
     if (Page == 1 || Page == 2) BuildTreePage();
     else if (Page == 5)         BuildCharacterPage();
@@ -141,6 +143,7 @@ void ADiveMenu::BuildPage()
 
 void ADiveMenu::SwitchPage(int32 NewPage)
 {
+    using namespace DiveMenuLook;
     Page = NewPage;
     // Not inside the pad's own press event: the pad is about to be destroyed
     if (UWorld* World = GetWorld())
@@ -152,6 +155,7 @@ void ADiveMenu::SwitchPage(int32 NewPage)
 void ADiveMenu::AddHeader(float PanelW, float PanelH, const FString& Title, const FString& Sub, const FColor& SubColor,
                           bool bWithBack, const FLinearColor& Accent)
 {
+    using namespace DiveMenuLook;
     const float Top = PanelH * 0.5f;
     DiveUI::MakeFrame(this, Root, CubeMesh, ColorMaterial, PanelW, PanelH, PanelColor, Accent);
     if (bWithBack)
@@ -171,6 +175,7 @@ void ADiveMenu::AddHeader(float PanelW, float PanelH, const FString& Title, cons
 UHandTouchPad* ADiveMenu::AddButton(int32 PadId, const FVector& Centre, float W, float H, const FString& Label, float LabelSize,
                                     float HoldSecs, const FLinearColor& Base, const FLinearColor& Fill, const FLinearColor& Accent, float Slack)
 {
+    using namespace DiveMenuLook;
     UHandTouchPad* Pad = DiveUI::MakeAccentButton(this, Root, CubeMesh, ColorMaterial, Centre, W, H, Label, LabelSize, HoldSecs, Base, Fill, Accent);
     Pad->PadIndex = PadId;
     // Forgiving: the target grows into the gap around it (neighbours still do not overlap)
@@ -182,6 +187,7 @@ UHandTouchPad* ADiveMenu::AddButton(int32 PadId, const FVector& Centre, float W,
 
 void ADiveMenu::BuildMainPage()
 {
+    using namespace DiveMenuLook;
     const bool bInHub = UDiveTravelLibrary::IsInHub(this);
     const UProgressionSubsystem* Progress = UProgressionSubsystem::Get(this);
 
@@ -254,6 +260,7 @@ void ADiveMenu::BuildMainPage()
 
 void ADiveMenu::BuildSettingsPage()
 {
+    using namespace DiveMenuLook;
     const USwimSettings* S = USwimSettings::Get();
     const bool bEasy = !S->bAdvancedSwimming;
 
@@ -326,6 +333,7 @@ void ADiveMenu::BuildSettingsPage()
 #if !UE_BUILD_SHIPPING
 void ADiveMenu::BuildDevPage()
 {
+    using namespace DiveMenuLook;
     const AVRSwimPawn* Pawn = Cast<AVRSwimPawn>(UGameplayStatics::GetPlayerPawn(this, 0));
     const USwimMovementComponent* Swim = Pawn ? Pawn->FindComponentByClass<USwimMovementComponent>() : nullptr;
     const bool bFly = Swim && Swim->IsDevFly();
@@ -369,6 +377,7 @@ void ADiveMenu::BuildDevPage()
 
 void ADiveMenu::BuildTreePage()
 {
+    using namespace DiveMenuLook;
     UProgressionSubsystem* Progress = UProgressionSubsystem::Get(this);
 
     // Six tabs, one per branch of the tree (the order here is the order on screen). A branch shows 3 upgrades per page; each upgrade is a
@@ -531,6 +540,7 @@ void ADiveMenu::BuildTreePage()
 
 void ADiveMenu::BuildCharacterPage()
 {
+    using namespace DiveMenuLook;
     const UProgressionSubsystem* Progress = UProgressionSubsystem::Get(this);
     constexpr float CW = 76.f, RowPitch = 15.f;
     constexpr int32 NumRows = UE_ARRAY_COUNT(GearRows);
@@ -586,6 +596,7 @@ void ADiveMenu::BuildCharacterPage()
 
 void ADiveMenu::BuildJournalPage()
 {
+    using namespace DiveMenuLook;
     UPhotoJournalSubsystem* Journal = UPhotoJournalSubsystem::Get(this);
     const USafariSubsystem* Safari = GetWorld() ? GetWorld()->GetSubsystem<USafariSubsystem>() : nullptr;
 
@@ -680,6 +691,7 @@ void ADiveMenu::BuildJournalPage()
 
 void ADiveMenu::HandlePadPressed(UHandTouchPad* Pad)
 {
+    using namespace DiveMenuLook;
     if (!Pad) return;
     const int32 Id = Pad->PadIndex;
 
@@ -814,5 +826,6 @@ void ADiveMenu::HandlePadPressed(UHandTouchPad* Pad)
 
 void ADiveMenu::Close()
 {
+    using namespace DiveMenuLook;
     Destroy();
 }

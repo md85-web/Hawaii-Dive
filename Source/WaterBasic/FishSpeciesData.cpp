@@ -33,17 +33,17 @@ namespace
         float DangerMultiplier;
     };
 
-    constexpr EFishTemperament P = EFishTemperament::Passive;
+    constexpr EFishTemperament Pas = EFishTemperament::Passive;
     constexpr EFishTemperament Pat = EFishTemperament::Patrol;
     constexpr EFishTemperament Hun = EFishTemperament::Hunter;
 
     const FSpeciesTemperament GTable[] =
     {
         //  name                   wary  speed  kind  aggro  lose  dMin  dMax  warn  chg   bite  push  retr  cool  danger
-        { TEXT("DA_Fish_Parrotfish"),   250.f, 45.f, P,   0.f,    0.f,   0.f, 0.f, 0.f,  0.f,  0.f,  0.f,  0.f,  0.f, 1.f },
-        { TEXT("DA_Fish_PotterAngelfish"), 350.f, 30.f, P, 0.f,   0.f,   0.f, 0.f, 0.f,  0.f,  0.f,  0.f,  0.f,  0.f, 1.f },
-        { TEXT("DA_Fish_Stingray"),     450.f, 25.f, P,   0.f,    0.f,   0.f, 0.f, 0.f,  0.f,  0.f,  0.f,  0.f,  0.f, 1.f },
-        { TEXT("DA_Fish_Turtle"),       400.f, 25.f, P,   0.f,    0.f,   0.f, 0.f, 0.f,  0.f,  0.f,  0.f,  0.f,  0.f, 1.f },
+        { TEXT("DA_Fish_Parrotfish"),   250.f, 45.f, Pas,   0.f,    0.f,   0.f, 0.f, 0.f,  0.f,  0.f,  0.f,  0.f,  0.f, 1.f },
+        { TEXT("DA_Fish_PotterAngelfish"), 350.f, 30.f, Pas, 0.f,   0.f,   0.f, 0.f, 0.f,  0.f,  0.f,  0.f,  0.f,  0.f, 1.f },
+        { TEXT("DA_Fish_Stingray"),     450.f, 25.f, Pas,   0.f,    0.f,   0.f, 0.f, 0.f,  0.f,  0.f,  0.f,  0.f,  0.f, 1.f },
+        { TEXT("DA_Fish_Turtle"),       400.f, 25.f, Pas,   0.f,    0.f,   0.f, 0.f, 0.f,  0.f,  0.f,  0.f,  0.f,  0.f, 1.f },
         // Kaku patrols its patch of reef from a few metres down; a warning, then a quick charge
         { TEXT("DA_Fish_Barracuda"),      0.f,  0.f, Pat, 750.f, 1500.f, 150.f, 0.f, 1.6f, 0.80f, 6.f, 280.f, 4.f,  9.f, 1.8f },
         // Mano is a deep-water hunter: only goes for a diver below 8 m, wherever they swim, with a long warning
